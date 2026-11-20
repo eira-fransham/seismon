@@ -6,13 +6,13 @@ use seismon_utils::QString;
 
 use crate::client::{
     hud::MakeHud,
-    lightstyle::LightStyle,
     particles::ParticleEvent,
-    state::PrecacheModel,
+    state::{PrecacheModel, PrecacheModelState},
     systems::frame::{ViewEntities, ViewFor},
 };
 
 use super::*;
+use crate::client::temp_entity::{BeamKey, TempEntityAssets, temp_entity_effects};
 
 /// Everything the server message handlers need access to.
 #[derive(SystemParam)]
@@ -26,6 +26,9 @@ pub struct ServerMsgCtx<'w, 's> {
     pub transforms: Query<'w, 's, &'static Transform>,
     pub level_stats: ResMut<'w, LevelStats>,
     pub intermission: ResMut<'w, HudIntermission>,
+    /// The loaded CSQC, which may handle some messages instead of the engine.
+    pub csqc: Option<Res<'w, crate::client::csqc::Csqc>>,
+    pub temp_entity_assets: Option<Res<'w, TempEntityAssets>>,
 }
 
 impl ServerMsgCtx<'_, '_> {
@@ -34,6 +37,8 @@ impl ServerMsgCtx<'_, '_> {
     pub fn server_info(
         &mut self,
         protocol_version: i32,
+        max_clients: u8,
+        game_type: net::GameType,
         message: QString,
         model_precache: Vec<String>,
         sound_precache: Vec<String>,
@@ -58,14 +63,20 @@ impl ServerMsgCtx<'_, '_> {
 
         let mut new_worldspawn = self.commands.spawn(Visibility::Hidden);
 
-        self.conn.client_state = Some(ClientState::from_server_info(
+        let mut state = ClientState::from_server_info(
             &mut new_worldspawn,
             &self.asset_server,
             model_precache,
             sound_precache,
-        )?);
+        )?;
+        state.max_clients = max_clients;
+        state.deathmatch = game_type == net::GameType::Deathmatch;
+        state.players = vec![default(); usize::from(max_clients)];
+        self.conn.client_state = Some(state);
 
         self.commands.set_state_if_different(ClientGameState::Loading);
+        // CSQC is loaded with each level.
+        self.commands.queue(crate::client::csqc::BeginLoad);
 
         Ok(())
     }
@@ -204,7 +215,7 @@ impl ServerMsgCtx<'_, '_> {
         if let Some(sound) = state.sounds.get(sound_id as usize) {
             self.commands.write_message(MixerMessage::StartSound(StartSound {
                 entity,
-                src: sound.clone(),
+                src: sound.sample.clone(),
                 ent_channel: channel,
                 volume: volume as f32 / 255.0,
                 attenuation,
@@ -219,7 +230,7 @@ impl ServerMsgCtx<'_, '_> {
         {
             self.commands.write_message(MixerMessage::StartStaticSound(StartStaticSound {
                 world: state.worldspawn,
-                src: sound.clone(),
+                src: sound.sample.clone(),
                 origin,
                 volume: volume as f32 / 255.,
                 attenuation: attenuation as f32 / 64.,
@@ -262,7 +273,9 @@ impl ServerMsgCtx<'_, '_> {
             ChildOf(state.worldspawn),
         ));
 
-        if let Some(PrecacheModel::Loaded(model)) = state.models.get(model_id as usize).cloned() {
+        if let Some(PrecacheModel { state: PrecacheModelState::Loaded(model), .. }) =
+            state.models.get(model_id as usize).cloned()
+        {
             ent.insert(WorldAssetRoot(model));
         }
     }
@@ -273,11 +286,31 @@ impl ServerMsgCtx<'_, '_> {
             .write_message(ParticleEvent::from_particle_cmd(origin, direction, count, color));
     }
 
-    /// `svc_temp_entity`. Only the particles are handled so far: no beams, sounds or lights.
+    /// `svc_temp_entity`: particles, sounds and beams (but no dynamic lights).
     pub fn temp_entity(&mut self, temp_entity: &net::TempEntity) {
-        if let Some(event) = ParticleEvent::from_temp_entity(temp_entity) {
-            self.commands.write_message(event);
-        }
+        let Some(state) = self.conn.client_state.as_ref() else {
+            return;
+        };
+        // The player's own beams (the lightning gun) start at the player, like `CL_UpdateTEnts`.
+        let (key, follow) = match *temp_entity {
+            net::TempEntity::Beam { entity_id, .. } => {
+                let follow = (state.view.map(i32::from) == Some(i32::from(entity_id)))
+                    .then(|| state.server_entity_to_client_entity.get(&(entity_id as u16)))
+                    .flatten()
+                    .copied();
+                (BeamKey::Server(entity_id), follow)
+            }
+            net::TempEntity::Point { .. } => (BeamKey::Server(0), None),
+        };
+        let worldspawn = state.worldspawn;
+        temp_entity_effects(
+            temp_entity,
+            self.temp_entity_assets.as_deref(),
+            key,
+            follow,
+            &mut rand::rng(),
+        )
+        .write_commands(worldspawn, &mut self.commands);
     }
 
     pub fn stuff_text(&mut self, text: QString) {
@@ -309,28 +342,44 @@ impl ServerMsgCtx<'_, '_> {
             return Ok(());
         };
 
-        let num_styles = state.lightstyles.len();
-        state.lightstyles.resize(num_styles.max(id as usize + 1), Default::default());
-        let style = &mut state.lightstyles[id as usize];
-
-        if style.source != value {
-            *style = LightStyle::parse(value);
-            state.lightstyles_changed = true;
-        }
-
+        state.set_lightstyle(id as usize, value);
         Ok(())
     }
 
     pub fn update_stat(&mut self, stat: net::ClientStat, value: i32) {
         use net::ClientStat as Stat;
 
+        if let Some(state) = self.conn.client_state.as_mut()
+            && let Some(slot) = state.stats.get_mut(stat as usize)
+        {
+            *slot = value;
+        }
+
         match stat {
             Stat::TotalSecrets => self.level_stats.total_secrets = value,
             Stat::TotalMonsters => self.level_stats.total_monsters = value,
             Stat::FoundSecrets => self.level_stats.secrets = value,
             Stat::KilledMonsters => self.level_stats.monsters = value,
-            // The rest are sent in `PlayerData` by Quake servers.
-            stat => debug!("TODO: Update stat {stat:?}"),
+            // The rest are only in the stats, as they're sent in `PlayerData` by Quake servers.
+            _ => {}
+        }
+    }
+
+    /// Updates a player slot on the scoreboard with `update`, like `svc_updatename` etc.
+    pub fn update_player_info(
+        &mut self,
+        player_id: u8,
+        update: impl FnOnce(&mut crate::client::state::PlayerInfo),
+    ) {
+        let Some(state) = self.conn.client_state.as_mut() else {
+            return;
+        };
+        match state.players.get_mut(usize::from(player_id)) {
+            Some(player) => update(player),
+            None => warn!(
+                "Update for player {player_id}, but there are only {} slots",
+                state.players.len()
+            ),
         }
     }
 }

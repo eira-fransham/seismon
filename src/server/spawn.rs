@@ -3,16 +3,16 @@
 
 use bevy::prelude::*;
 use bevy_mod_commands::Registry;
-use bevy_mod_scripting_qcvm::{QCString, qcvm::Type};
+use bevy_mod_scripting_qcvm::{QcString, qcvm::Type};
 use snafu::Report;
 
 use crate::{
-    common::parse,
+    common::{parse, script::ScriptSchema},
     server::{
         ServerCtx,
         error::ServerError,
         qc::{
-            self, LevelVm,
+            self,
             fields::{QcTables, QcValue},
         },
     },
@@ -104,14 +104,11 @@ impl ServerCtx<'_> {
                 continue;
             }
 
+            let classname_str = classname.to_string_lossy().into_owned();
             let has_spawn_fn = self
                 .world
-                .resource::<LevelVm>()
-                .0
-                .vm
-                .functions()
-                .get_by_name(&*classname.0)
-                .is_ok();
+                .get::<ScriptSchema>(self.worldspawn())
+                .is_some_and(|schema| schema.defines(&classname_str));
             if !has_spawn_fn {
                 warn!("No spawn function for {}", classname.to_string_lossy());
                 if !is_world {
@@ -126,7 +123,7 @@ impl ServerCtx<'_> {
             globals.world = worldspawn;
             // QuakeC may have linked the entity or stored references to it before failing, so it
             // isn't freed.
-            if let Err(e) = qc::call(self.world, classname.0.clone()) {
+            if let Err(e) = qc::call_named(self.world, &classname_str) {
                 error!(
                     "Failed spawning {}: {}",
                     classname.to_string_lossy(),
@@ -196,9 +193,9 @@ impl ServerCtx<'_> {
                     let value = match kind {
                         Type::String => QcValue::String(if val.is_empty() {
                             // The string table had the empty string as string 0, i.e. null.
-                            QCString::null()
+                            QcString::null()
                         } else {
-                            QCString::from(unescape_map_string(val).as_ref())
+                            QcString::from(unescape_map_string(val).as_ref())
                         }),
                         Type::Float => QcValue::Float(map_float(val)),
                         Type::Vector => QcValue::Vector(parse::vec3(val)),

@@ -33,12 +33,13 @@ use std::time::Duration;
 
 use bevy_mod_commands::{Registry, RunCmd};
 use bevy_mod_scripting::asset::ScriptAsset;
-use bevy_mod_scripting_qcvm::{QCFunction, QCOwnedBy, QCString};
+use bevy_mod_scripting_qcvm::{QcOwnedBy, QcString};
 
 use crate::{
     common::{
         console::SeismonConsoleCorePlugin,
         net::{ClientCmd, ClientMessage, EntityState, ServerCmd, ServerMessage},
+        script::ScriptFn,
     },
     server::{
         error::ServerError,
@@ -497,7 +498,7 @@ pub fn water_move(
 /// Calculates how far to roll the player model during a strafe.
 ///
 /// Equivalent to `V_CalcRoll`
-fn calc_roll(angles: Vec3, velocity: Vec3) -> f32 {
+pub(crate) fn calc_roll(angles: Vec3, velocity: Vec3) -> f32 {
     /// Equivalent to `cl_rollangle`
     // TODO: Make this a cvar
     const ROLL_ANGLE: f32 = 2.;
@@ -517,7 +518,7 @@ fn calc_roll(angles: Vec3, velocity: Vec3) -> f32 {
 /// `overbounce`.
 ///
 /// Equivalent to `ClipVelocity`
-fn clip_velocity(velocity: Vec3, normal: Vec3, overbounce: f32) -> Vec3 {
+pub(crate) fn clip_velocity(velocity: Vec3, normal: Vec3, overbounce: f32) -> Vec3 {
     const STOP_EPSILON: f32 = 0.1;
 
     let backoff = velocity.dot(normal) * overbounce;
@@ -528,44 +529,44 @@ fn clip_velocity(velocity: Vec3, normal: Vec3, overbounce: f32) -> Vec3 {
 }
 
 /// Converts leaf contents to the values QuakeC expects.
-const fn quake_contents(contents: BspLeafContents) -> f32 {
+pub(crate) const fn quake_contents(contents: BspLeafContents) -> f32 {
     -(contents as i32 as f32)
 }
 
 /// Returns whether `contents` counts as being in liquid.
 ///
 /// **NOTE**: Sky is counted as a liquid, a quirk inherited from Quake.
-fn is_liquid(contents: BspLeafContents) -> bool {
+pub(crate) fn is_liquid(contents: BspLeafContents) -> bool {
     contents as i32 >= BspLeafContents::Water as i32
 }
 
 #[derive(Copy, Clone, PartialEq, Deserialize)]
 pub struct ServerVars {
     #[serde(rename(deserialize = "sv_gravity"))]
-    gravity: f32,
+    pub gravity: f32,
     #[serde(skip, default = "default_entity_gravity")]
-    entity_gravity: f32,
+    pub entity_gravity: f32,
     #[serde(rename(deserialize = "sv_maxvelocity"))]
-    max_entity_velocity: f32,
+    pub max_entity_velocity: f32,
     #[serde(rename(deserialize = "sv_stepheight"))]
-    max_step: f32,
+    pub max_step: f32,
 }
 
 #[derive(Copy, Clone, PartialEq, Deserialize)]
 pub struct PlayerVars {
     #[serde(rename(deserialize = "sv_maxspeed"))]
-    max_speed: f32,
+    pub max_speed: f32,
     #[serde(rename(deserialize = "sv_maxairspeed"))]
-    max_air_speed: f32,
+    pub max_air_speed: f32,
     #[serde(rename(deserialize = "sv_stopspeed"))]
-    stop_speed: f32,
+    pub stop_speed: f32,
     #[serde(rename(deserialize = "sv_accelerate"))]
-    accel: f32,
+    pub accel: f32,
     #[serde(rename(deserialize = "sv_friction"))]
-    ground_friction: f32,
+    pub ground_friction: f32,
     /// Multiplier for `ground_friction` when the player is about to walk off an edge.
     #[serde(rename(deserialize = "edgefriction"))]
-    edge_friction: f32,
+    pub edge_friction: f32,
 }
 
 /// Returns the factor to scale a player's velocity by after applying `friction` for `dt` seconds
@@ -573,7 +574,7 @@ pub struct PlayerVars {
 ///
 /// Below `stop_speed`, friction acts as if the player were moving at `stop_speed`, so that slow
 /// players come to a stop quickly.
-fn friction_scale(speed: f32, friction: f32, stop_speed: f32, dt: f32) -> f32 {
+pub(crate) fn friction_scale(speed: f32, friction: f32, stop_speed: f32, dt: f32) -> f32 {
     if speed <= 0. {
         return 1.;
     }
@@ -582,14 +583,12 @@ fn friction_scale(speed: f32, friction: f32, stop_speed: f32, dt: f32) -> f32 {
     (speed - dt * control * friction).max(0.) / speed
 }
 
-use seismon_utils::angle_mod;
-
 /// Formats a float in the format expected by QuakeC.
 ///
 /// Whole numbers are printed as integers, anything else with one decimal place.
 ///
 /// Equivalent to `PF_ftos`.
-fn ftos(f: f32) -> String {
+pub(crate) fn ftos(f: f32) -> String {
     // TODO: Check the formatting docs to see if there's a single format invocation
     // that does this.
     if f == (f as i32) as f32 { format!("{}", f as i32) } else { format!("{f:5.1}") }
@@ -598,7 +597,7 @@ fn ftos(f: f32) -> String {
 /// Formats a vector in the format expected by QuakeC.
 ///
 /// Equivalent to `PF_vtos`.
-fn vtos(v: Vec3) -> String {
+pub(crate) fn vtos(v: Vec3) -> String {
     format!("'{:5.1} {:5.1} {:5.1}'", v.x, v.y, v.z)
 }
 
@@ -611,7 +610,7 @@ pub struct LevelState {
     sound_precache: Precache,
     model_precache: Precache,
     /// One entry per lightstyle, sized by [`max_lightstyles`] when the level is created.
-    lightstyles: Vec<QCString>,
+    lightstyles: Vec<QcString>,
 
     /// Amount of time the current level has been active.
     time: Duration,
@@ -679,11 +678,11 @@ impl LevelState {
         }
     }
 
-    pub fn sound_id(&self, name: &QCString) -> Option<usize> {
+    pub fn sound_id(&self, name: &QcString) -> Option<usize> {
         self.sound_precache.find(name.to_string_lossy())
     }
 
-    pub fn model_id(&self, name: &QCString) -> Option<usize> {
+    pub fn model_id(&self, name: &QcString) -> Option<usize> {
         self.model_precache.find(name.to_string_lossy())
     }
 
@@ -700,7 +699,7 @@ impl LevelState {
     /// The empty model name is always index 0.
     ///
     /// Equivalent to `SV_ModelIndex`.
-    fn model_index(&self, model_name: &QCString) -> Result<usize, ServerError> {
+    fn model_index(&self, model_name: &QcString) -> Result<usize, ServerError> {
         if model_name.as_bytes().is_empty() {
             return Ok(0);
         }
@@ -818,9 +817,9 @@ impl<'w> ServerCtx<'w> {
         entity == self.worldspawn()
     }
 
-    /// Calls a QuakeC function.
-    pub fn call(&mut self, function: QCFunction) -> Result<(), ServerError> {
-        qc::call_fn(self.world, function)
+    /// Calls a function value of the level's script (e.g. an entity's `think`).
+    pub fn call(&mut self, function: ScriptFn) -> Result<(), ServerError> {
+        qc::call_fn(self.world, &function)
     }
 
     pub fn server_vars(&self) -> Result<ServerVars, ServerError> {
@@ -840,23 +839,32 @@ impl<'w> ServerCtx<'w> {
         end: Vec3,
         kind: CollideKind,
     ) -> Result<(Trace, Option<Entity>), ServerError> {
-        self.collision().trace_entity_move(self.world, entity, start, min, max, end, kind)
+        Ok(self.collision().trace_entity_move(
+            &world::ServerEnts,
+            self.world,
+            entity,
+            start,
+            min,
+            max,
+            end,
+            kind,
+        )?)
     }
 
     pub fn entity_is_stuck(&self, entity: Entity) -> Result<bool, ServerError> {
-        self.collision().entity_is_stuck(self.world, entity)
+        Ok(self.collision().entity_is_stuck(&world::ServerEnts, self.world, entity)?)
     }
 
     /// Links an entity into the area tree, without touching triggers.
     pub fn link_raw(&mut self, entity: Entity) -> Result<(), ServerError> {
         self.world.resource_scope(|world, mut collision: Mut<LevelCollision>| {
-            collision.link_entity(world, entity)
+            Ok(collision.link_entity(&world::ServerEnts, world, entity)?)
         })
     }
 
     pub fn unlink(&mut self, entity: Entity) -> Result<(), ServerError> {
         self.world.resource_scope(|world, mut collision: Mut<LevelCollision>| {
-            collision.unlink_entity(world, entity)
+            Ok(collision.unlink_entity(&world::ServerEnts, world, entity)?)
         })
     }
 
@@ -874,7 +882,8 @@ impl<'w> ServerCtx<'w> {
 
     fn spawn_in_slot(&mut self, edict: u16) -> Entity {
         let worldspawn = self.worldspawn();
-        let entity = self.world.spawn(qc_entity_bundle(worldspawn, edict)).id();
+        let entity =
+            self.world.spawn((qc_entity_bundle(worldspawn, edict), QcOwnedBy(worldspawn))).id();
         assert_ne!(entity.to_bits(), 0, "Entities with all-zero bits can't be passed to QuakeC");
         self.world.resource_mut::<EdictTable>().occupy(edict, entity);
         entity
@@ -1008,7 +1017,7 @@ impl ServerCtx<'_> {
             bail!("No such client slot {slot}");
         }
 
-        let set_new_parms = self.globals().set_new_parms;
+        let set_new_parms = self.globals().set_new_parms.clone();
         self.call(set_new_parms)?;
 
         let parms = self.globals().parms();
@@ -1044,7 +1053,7 @@ impl ServerCtx<'_> {
             globals.self_ = entity;
             globals.world = worldspawn;
             globals.time = time;
-            let set_change_parms = globals.set_change_parms;
+            let set_change_parms = globals.set_change_parms.clone();
             self.call(set_change_parms)?;
 
             let parms = self.globals().parms();
@@ -1110,14 +1119,14 @@ impl ServerCtx<'_> {
         globals.self_ = client_entity;
         globals.world = worldspawn;
         globals.time = time;
-        let client_connect = globals.client_connect;
+        let client_connect = globals.client_connect.clone();
         self.call(client_connect)?;
 
         let mut globals = self.globals_mut();
         globals.self_ = client_entity;
         globals.world = worldspawn;
         globals.time = time;
-        let put_client_in_server = globals.put_client_in_server;
+        let put_client_in_server = globals.put_client_in_server.clone();
         self.call(put_client_in_server)?;
 
         Ok(())
@@ -1251,20 +1260,15 @@ pub mod systems {
 
     use bevy::{asset::LoadState, ecs::message::MessageCursor};
     use bevy_mod_commands::CmdName;
-    use bevy_mod_scripting::{
-        core::{
-            commands::{AttachScript, DetachScript},
-            script::ScriptContexts,
-        },
-        script::ScriptAttachment,
-    };
-    use bevy_mod_scripting_qcvm::{QCEntity, QCWorldspawn};
+    use bevy_mod_scripting_qcvm::{QcEntity, QcWorldspawn};
 
     use crate::{
-        common::net::{self, ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
+        common::{
+            net::{self, ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
+            script::{self, ScriptSchema},
+        },
         server::{
             qc::{
-                LevelAttachment, LevelVm, QCScriptingPlugin,
                 fields::QcFieldTable,
                 globals::{QcGlobalTable, init_globals},
             },
@@ -1362,26 +1366,24 @@ pub mod systems {
 
     /// Removes everything from the previous level.
     fn despawn_level(world: &mut World) {
-        if let Some(LevelAttachment(attachment)) = world.remove_resource::<LevelAttachment>() {
-            DetachScript::<QCScriptingPlugin>::new(attachment).apply(world);
+        // Only despawn this level's VM: other VMs (e.g. the client's CSQC on a listen server)
+        // share the world. Despawning worldspawn detaches its script, and despawns every entity
+        // that it owns.
+        if let Some(tables) = world.get_resource::<QcTables>() {
+            let worldspawn = tables.worldspawn;
+            world.despawn(worldspawn);
+        }
+        if let Some(pending) = world.get_resource::<PendingLevel>()
+            && let Some(worldspawn) = pending.worldspawn
+        {
+            world.despawn(worldspawn);
         }
 
-        let entities =
-            world.query_filtered::<Entity, With<QCEntity>>().iter(world).collect::<Vec<_>>();
-        for entity in entities.into_iter().chain(worldspawns_left(world)) {
-            world.despawn(entity);
-        }
-
-        world.remove_resource::<LevelVm>();
         world.remove_resource::<QcTables>();
         world.remove_resource::<EdictTable>();
         world.remove_resource::<LevelState>();
         world.remove_resource::<LevelCollision>();
         world.remove_resource::<ServerRng>();
-    }
-
-    fn worldspawns_left(world: &mut World) -> Vec<Entity> {
-        world.query_filtered::<Entity, With<QCWorldspawn>>().iter(world).collect()
     }
 
     fn try_advance_pending_level(world: &mut World) -> anyhow::Result<()> {
@@ -1411,31 +1413,22 @@ pub mod systems {
             None => {
                 despawn_level(world);
 
-                let worldspawn = world.spawn(QCWorldspawn).id();
+                let worldspawn = script::qc::spawn_vm(
+                    world,
+                    progs,
+                    qc::vm_config(),
+                    (qc::server_storage(), Name::new("Server worldspawn")),
+                );
                 assert_ne!(worldspawn.to_bits(), 0);
-                AttachScript::<QCScriptingPlugin>::new(ScriptAttachment::EntityScript(
-                    worldspawn,
-                    progs.clone(),
-                ))
-                .apply(world);
                 world.resource_mut::<PendingLevel>().worldspawn = Some(worldspawn);
                 worldspawn
             }
         };
 
-        let attachment = ScriptAttachment::EntityScript(worldspawn, progs);
-        let Some(context) = world
-            .resource::<ScriptContexts<QCScriptingPlugin>>()
-            .read()
-            .get_context(&attachment)
-            .and_then(|context| context.as_loaded().cloned())
-        else {
+        let Some(schema) = world.get::<ScriptSchema>(worldspawn).cloned() else {
             // Not loaded yet.
             return Ok(());
         };
-        let vm = context.lock().clone();
-        // Belt-and-braces: the context should be new anyway.
-        vm.vm.reset_globals();
 
         let mut pending = world.remove_resource::<PendingLevel>().expect("Checked above");
         let bsp = world.resource::<Assets<Bsp>>().get(&pending.bsp).expect("Checked above");
@@ -1452,8 +1445,6 @@ pub mod systems {
 
         let seed = world.resource::<Registry>().read_cvar::<u64>("sv_seed").unwrap_or_default();
 
-        world.insert_resource(LevelVm(vm.clone()));
-        world.insert_resource(LevelAttachment(attachment));
         world.insert_resource(ServerRng::new(seed));
         world.insert_resource(EdictTable::new(worldspawn, MAX_CLIENTS));
         world
@@ -1470,11 +1461,11 @@ pub mod systems {
         }
 
         let globals = QcGlobalTable::default();
-        init_globals(world, &vm, worldspawn, &globals);
-        let qc_entity_component = world.register_component::<QCEntity>();
-        let qc_worldspawn_component = world.register_component::<QCWorldspawn>();
+        init_globals(world, &schema, worldspawn, &globals);
+        let qc_entity_component = world.register_component::<QcEntity>();
+        let qc_worldspawn_component = world.register_component::<QcWorldspawn>();
         world.insert_resource(QcTables {
-            fields: Arc::new(QcFieldTable::new(vm.field_defs(), worldspawn)),
+            fields: Arc::new(QcFieldTable::new(&schema.fields, worldspawn)),
             globals: Arc::new(globals),
             worldspawn,
             qc_entity_component,
@@ -1497,7 +1488,7 @@ pub mod systems {
             let mut globals = world.get_mut::<QcGlobals>(worldspawn).expect("Inserted above");
             globals.frametime = TICK_RATE;
             globals.serverflags = persist.serverflags;
-            globals.mapname = QCString::from(mapname.as_str());
+            globals.mapname = QcString::from(mapname.as_str());
             globals.coop = coop;
             globals.deathmatch = deathmatch;
         }
@@ -1505,7 +1496,7 @@ pub mod systems {
         world.insert_resource(LevelState::new(&pending.map_name, MAX_CLIENTS, &models));
 
         // generate world entity
-        let world_model_name = QCString::from(models[0].name());
+        let world_model_name = QcString::from(models[0].name());
         world.insert_resource(LevelCollision::new(models));
         {
             let mut ctx = ServerCtx::new(world);
