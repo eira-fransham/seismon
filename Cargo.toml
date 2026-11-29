@@ -71,6 +71,3 @@ bevy_mod_scripting_display = "0.24"
 bevy_mod_scripting_bindings = "0.24"
 bevy_mod_scripting_asset = "0.24"
 bevy_mod_scripting_world = "0.24"
-
-[features]
-default = []
