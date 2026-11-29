@@ -6,20 +6,14 @@
 //!
 //! See `run-qc --help` for the ways that functions and globals can be specified.
 
-use std::{
-    collections::HashMap,
-    ffi::{CStr, CString},
-    io::Cursor,
-    num::NonZeroU64,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{collections::HashMap, io::Cursor, num::NonZeroU64, path::PathBuf, sync::Arc};
 
 use anyhow::{Context as _, bail, format_err};
 use clap::Parser;
 use qcvm::{
     BuiltinDef, EntityRef, EntityTypeDef, ErasedAddrInfo, ErasedDefs, ErasedEntityHandle, FieldDef,
-    Function, FunctionDef, FunctionIndex, GlobalDef, QcVm, Type, Value, VmScalarType, VmType,
+    Function, FunctionDef, FunctionIndex, GlobalDef, QcString, QcVm, Type, Value, VmScalarType,
+    VmType,
     userdata::{AddrError, ErasedContext, ErasedFunction},
 };
 
@@ -254,7 +248,7 @@ impl Host {
 
 impl ErasedContext for Host {
     fn dyn_builtin(&self, def: &BuiltinDef) -> anyhow::Result<Arc<dyn ErasedFunction>> {
-        let name = def.name.to_string_lossy();
+        let name = &def.name;
         match def.builtin_number() {
             Some(number) => {
                 bail!("Builtin #{number} `{name}` was called, but run-qc doesn't support builtins")
@@ -308,7 +302,7 @@ fn read_crc(bytes: &[u8]) -> anyhow::Result<i32> {
 trait Def {
     fn type_(&self) -> VmType;
     fn offset(&self) -> u16;
-    fn name(&self) -> &CStr;
+    fn name(&self) -> Option<&[u8]>;
 
     /// Whether the def is typed, i.e. tells us how to interpret the value.
     fn is_typed(&self) -> bool {
@@ -331,8 +325,8 @@ impl Def for GlobalDef {
         self.offset
     }
 
-    fn name(&self) -> &CStr {
-        &self.name
+    fn name(&self) -> Option<&[u8]> {
+        self.name.as_bytes()
     }
 }
 
@@ -345,8 +339,8 @@ impl Def for FieldDef {
         self.offset
     }
 
-    fn name(&self) -> &CStr {
-        &self.name
+    fn name(&self) -> Option<&[u8]> {
+        self.name.as_bytes()
     }
 }
 
@@ -356,7 +350,7 @@ fn find_def<'a, D: Def>(defs: &'a [D], key: &DefKey, prefer_vector: bool) -> Opt
     let matching = || {
         defs.iter().filter(move |def| match key {
             DefKey::Offset(offset) => def.offset() == *offset,
-            DefKey::Name(name) => def.name().to_bytes() == name.as_bytes(),
+            DefKey::Name(name) => def.name() == Some(name.as_bytes()),
         })
     };
     let typed = || matching().filter(|def| def.is_typed());
@@ -408,10 +402,10 @@ fn function_by_name_or_index<'a>(
 ) -> anyhow::Result<&'a FunctionDef> {
     match selector {
         FuncSelector::Name(name) => {
-            let name = CString::new(name.as_str())?;
+            let name = QcString::from_str(name.as_str());
             vm.functions()
                 .get_by_name(&name)
-                .with_context(|| format!("No function named `{}`", name.to_string_lossy()))
+                .with_context(|| format!("No function named `{}`", name))
         }
         FuncSelector::Index(index) => vm
             .functions()
@@ -596,17 +590,22 @@ fn apply_globals(vm: &QcVm, host: &mut Host, json: &str) -> anyhow::Result<()> {
 /// The JSON key for `def`, following the same rules as parsing keys: its name if that refers back
 /// to `def`, and otherwise its offset.
 fn def_key<D: Def>(defs: &[D], def: &D) -> String {
-    let name = def.name().to_string_lossy();
-    let resolves_to_def = matches!(DefKey::parse(&name), Ok(DefKey::Name(_)))
+    let Some(name) = def.name() else {
+        return Default::default();
+    };
+    let Ok(name_utf8) = str::from_utf8(name) else {
+        return Default::default();
+    };
+    let resolves_to_def = matches!(DefKey::parse(name_utf8), Ok(DefKey::Name(_)))
         && find_def(
             defs,
-            &DefKey::Name(name.clone().into_owned()),
+            &DefKey::Name(name_utf8.to_owned()),
             def.type_() == VmType::Vector,
         )
         .is_some_and(|found| found.same_as(def));
 
     if resolves_to_def {
-        name.into_owned()
+        name_utf8.to_owned()
     } else {
         def.offset().to_string()
     }
@@ -684,7 +683,7 @@ fn value_to_json(
         Value::Void | Value::Entity(None) => Json::Null,
         Value::Float(f) => float_to_json(*f),
         Value::Vector(v) => Json::Array(v.to_array().map(float_to_json).into()),
-        Value::String(s) => Json::String(s.to_string_lossy().into_owned()),
+        Value::String(s) => Json::String(s.to_string_lossy().context("null string")?.into_owned()),
         Value::Entity(Some(ent)) => entity_to_json(vm, host, *ent, stack)?,
         Value::Function(Function::Index(FunctionIndex(0))) => Json::Null,
         Value::Function(Function::Index(FunctionIndex(index))) => {
@@ -695,14 +694,16 @@ fn value_to_json(
                 .ok()
                 .map(|def| def.name.clone())
                 .filter(|name| {
-                    !name.is_empty()
+                    !name.is_null_or_empty()
                         && vm
                             .functions()
                             .get_by_name(name)
                             .is_ok_and(|def| def.index == *index)
                 });
             match name {
-                Some(name) => Json::String(name.to_string_lossy().into_owned()),
+                Some(name) => {
+                    Json::String(name.to_string_lossy().context("null string")?.into_owned())
+                }
                 None => Json::String(format!("#{index}")),
             }
         }
@@ -748,7 +749,7 @@ fn printed_globals(vm: &QcVm) -> Vec<(String, &GlobalDef)> {
                             | VmScalarType::EntityFieldRef
                     )
                 )
-                && def.name.to_bytes() != b"IMMEDIATE"
+                && def.name.as_bytes() != Some(b"IMMEDIATE")
                 && !vector_components.contains(&def.offset)
                 && !locals
                     .iter()
@@ -798,7 +799,7 @@ fn main() -> anyhow::Result<()> {
 
     let selector = FuncSelector::parse(&args.function)?;
     let function = resolve_function(&vm, &selector)?;
-    let name = function.name.to_string_lossy();
+    let name = &function.name;
 
     if function.is_builtin() {
         bail!("`{name}` is a builtin, which run-qc doesn't support");

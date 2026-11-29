@@ -4,12 +4,12 @@ use arrayvec::ArrayVec;
 use bevy_reflect::Reflect;
 use glam::Vec3;
 use num_derive::FromPrimitive;
-use std::{ffi::CStr, fmt, num::NonZeroIsize};
+use std::{fmt, num::NonZeroIsize};
 use tracing::debug;
 
 use crate::{
-    ArgAddr, CallSite, ExecutionCtx, OpResult, QcMemory, RawArgs, ScopedAlloc, Type, VectorField,
-    function_args,
+    ANONYMOUS_FUNCTION_NAME, ArgAddr, CallSite, ExecutionCtx, OpResult, QcMemory, QcString,
+    RawArgs, ScopedAlloc, Type, VectorField, function_args,
     progs::{
         EntityField, EntityRef, FieldPtr, StringRef, VmFunctionRef, VmScalar, VmValue,
         functions::{MAX_ARGS, Statement},
@@ -205,7 +205,7 @@ where
 
     pub(crate) fn enter_builtin(
         &mut self,
-        name: &CStr,
+        name: QcString,
         builtin: &dyn ErasedFunction,
         num_args: usize,
     ) -> anyhow::Result<[VmScalar; 3]> {
@@ -214,7 +214,7 @@ where
             // This is expected for variadic builtins like `sprint`.
             debug!(
                 "Builtin {} called with {num_args} args, but it takes {}",
-                name.to_string_lossy(),
+                name,
                 sig.len(),
             );
         }
@@ -238,10 +238,10 @@ where
             .collect::<anyhow::Result<ArrayVec<[VmScalar; 3], MAX_ARGS>>>()?;
 
         let vm_value: VmValue = self
-            .with_memory(name, RawArgs(params), |ctx| {
+            .with_memory(name.clone(), RawArgs(params), |ctx| {
                 builtin.dyn_call(FnCall { execution: ctx })
             })
-            .with_context(|| format!("in builtin {}", name.to_string_lossy()))?
+            .with_context(|| format!("in builtin {}", name))?
             .into();
 
         Ok(vm_value.into())
@@ -304,7 +304,7 @@ where
                                 self.execute_def(&quakec)?
                             }
                             Err(builtin) => self.enter_builtin(
-                                &builtin.name,
+                                builtin.name.clone(),
                                 &*self.context.dyn_builtin(&builtin)?,
                                 num_args,
                             )?,
@@ -315,7 +315,7 @@ where
                             anyhow::bail!("NULL function");
                         }
 
-                        self.enter_builtin(c"{anonymous}", &*func, num_args)?
+                        self.enter_builtin(ANONYMOUS_FUNCTION_NAME.clone(), &*func, num_args)?
                     }
                 };
 
@@ -762,7 +762,7 @@ where
 
         let string_ref = self.get_scalar::<_, StringRef>(s_ofs)?;
 
-        let is_null = string_ref.is_null() || self.string_table.get(string_ref)?.is_empty();
+        let is_null = self.string_table.get(string_ref)?.is_null();
 
         self.set(out_ptr, is_null)
     }

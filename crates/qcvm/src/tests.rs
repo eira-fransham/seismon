@@ -12,7 +12,8 @@ use strum::VariantArray;
 
 use crate::{
     Address, EmptyAddress, EntityRef, EntityTypeDef, FieldDef, FieldRef, FunctionIndex, GlobalDef,
-    MAX_ARGS, MissingArguments, QcDefs, QcVm, ReturnValue, Type, Value, VectorField, VmOptions,
+    MAX_ARGS, MissingArguments, QcDefs, QcString, QcVm, ReturnValue, Type, Value, VectorField,
+    VmOptions,
     load::{LoadFn, Progs, def_type, parse_arg_sizes},
     ops::Opcode,
     progs::{
@@ -71,8 +72,8 @@ fn jump(opcode: Opcode, cond: u16, offset: i16) -> Statement {
     }
 }
 
-fn cstring(s: &str) -> Arc<CStr> {
-    CString::new(s).unwrap().into()
+fn cstring(s: &str) -> QcString {
+    QcString::from_cstr(&CString::new(s).unwrap())
 }
 
 impl Program {
@@ -476,7 +477,7 @@ impl EntityHandle for TestEnt {
         Ok(get_field(
             &context.dynamic,
             self.id,
-            def.name.to_str().unwrap(),
+            &*def.name.to_string_lossy().unwrap_or_default(),
             ty,
             component,
         ))
@@ -493,7 +494,7 @@ impl EntityHandle for TestEnt {
         set_field(
             &mut context.dynamic,
             self.id,
-            def.name.to_str().unwrap(),
+            &*def.name.to_string_lossy().unwrap_or_default(),
             ty,
             component,
             value,
@@ -580,54 +581,60 @@ impl Context for TestContext {
     type Defs = TestDefs;
 
     fn builtin(&self, def: &crate::BuiltinDef) -> Result<Arc<TestFn>, TestError> {
-        Ok(match def.name.to_bytes() {
-            b"add" => builtin(&[Type::Float, Type::Float], |_, args| {
-                let [a, b]: [f32; 2] = args
-                    .try_into()
-                    .map(|args: [Value; 2]| args.map(|v| v.try_into().unwrap()))
-                    .unwrap();
-                (a + b).into()
-            }),
-            b"record" => builtin(&[Type::AnyScalar], |ctx, mut args| {
-                ctx.recorded.push(args.remove(0));
-                Value::Void
-            }),
-            // Records its argument, which must be a float.
-            b"record_float" => builtin(&[Type::Float], |ctx, mut args| {
-                ctx.recorded.push(args.remove(0));
-                Value::Void
-            }),
-            // Records its argument, which must be a string.
-            b"record_string" => builtin(&[Type::String], |ctx, mut args| {
-                ctx.recorded.push(args.remove(0));
-                Value::Void
-            }),
-            // Records its argument, and returns it.
-            b"identity" => builtin(&[Type::AnyScalar], |ctx, args| {
-                ctx.recorded.push(args[0].clone());
-                args[0].clone()
-            }),
-            // Calls its argument from inside a builtin, as e.g. `walkmove` runs touch functions.
-            b"callback" => builtin(&[Type::Function, Type::Float], |ctx, args| {
-                let index = FunctionIndex::try_from(args[0].clone())
-                    .expect("QuakeC functions should be passed as `Function::Index`");
-                ctx.call(index, (args[1].clone(),))
-                    .unwrap()
-                    .scalar()
-                    .unwrap()
-            }),
-            b"hello" => builtin(&[], |_, _| Value::try_from("hello").unwrap()),
-            // Records the builtin number it was declared with.
-            name if name.starts_with(b"which") => {
-                let number = def.builtin_number().expect("builtins have numbers") as f32;
-                builtin(&[], move |ctx, _| {
-                    ctx.recorded.push(number.into());
+        Ok(
+            match def
+                .name
+                .as_bytes()
+                .ok_or(TestError(format!("Def name was null")))?
+            {
+                b"add" => builtin(&[Type::Float, Type::Float], |_, args| {
+                    let [a, b]: [f32; 2] = args
+                        .try_into()
+                        .map(|args: [Value; 2]| args.map(|v| v.try_into().unwrap()))
+                        .unwrap();
+                    (a + b).into()
+                }),
+                b"record" => builtin(&[Type::AnyScalar], |ctx, mut args| {
+                    ctx.recorded.push(args.remove(0));
                     Value::Void
-                })
-            }
-            // Accepts anything, for running real `progs.dat`s.
-            _ => builtin(&[], |_, _| Value::Void),
-        })
+                }),
+                // Records its argument, which must be a float.
+                b"record_float" => builtin(&[Type::Float], |ctx, mut args| {
+                    ctx.recorded.push(args.remove(0));
+                    Value::Void
+                }),
+                // Records its argument, which must be a string.
+                b"record_string" => builtin(&[Type::String], |ctx, mut args| {
+                    ctx.recorded.push(args.remove(0));
+                    Value::Void
+                }),
+                // Records its argument, and returns it.
+                b"identity" => builtin(&[Type::AnyScalar], |ctx, args| {
+                    ctx.recorded.push(args[0].clone());
+                    args[0].clone()
+                }),
+                // Calls its argument from inside a builtin, as e.g. `walkmove` runs touch functions.
+                b"callback" => builtin(&[Type::Function, Type::Float], |ctx, args| {
+                    let index = FunctionIndex::try_from(args[0].clone())
+                        .expect("QuakeC functions should be passed as `Function::Index`");
+                    ctx.call(index, (args[1].clone(),))
+                        .unwrap()
+                        .scalar()
+                        .unwrap()
+                }),
+                b"hello" => builtin(&[], |_, _| Value::try_from("hello").unwrap()),
+                // Records the builtin number it was declared with.
+                name if name.starts_with(b"which") => {
+                    let number = def.builtin_number().expect("builtins have numbers") as f32;
+                    builtin(&[], move |ctx, _| {
+                        ctx.recorded.push(number.into());
+                        Value::Void
+                    })
+                }
+                // Accepts anything, for running real `progs.dat`s.
+                _ => builtin(&[], |_, _| Value::Void),
+            },
+        )
     }
 
     fn global(&self, _def: EmptyAddress) -> Result<Value, AddrError<TestError>> {
@@ -679,22 +686,22 @@ fn function_index(value: &Value) -> i32 {
 fn string_table_ids_into_middle_of_strings() {
     let table = StringTable::new(b"\0hello\0world\0").unwrap();
 
-    assert!(crate::is_null_string(&table.get(0).unwrap()));
-    assert_eq!(&*table.get(1).unwrap(), c"hello");
+    assert!(table.get(0).unwrap().is_null());
+    assert_eq!(&table.get(1).unwrap(), c"hello");
     // `qcc` can share the suffixes of strings.
-    assert_eq!(&*table.get(3).unwrap(), c"llo");
-    assert_eq!(&*table.get(9).unwrap(), c"rld");
+    assert_eq!(&table.get(3).unwrap(), c"llo");
+    assert_eq!(&table.get(9).unwrap(), c"rld");
     // The terminator of a string is an empty, but not null, string.
     let empty = table.get(6).unwrap();
-    assert!(empty.is_empty());
-    assert!(!crate::is_null_string(&empty));
+    assert!(empty.as_bytes().unwrap().is_empty());
+    assert!(!empty.is_null());
     assert!(table.get(100).is_err());
     assert!(table.get(-1).is_err());
 
     // Unterminated lumps are terminated.
     let table = StringTable::new(b"\0abc").unwrap();
-    assert_eq!(&*table.get(1).unwrap(), c"abc");
-    assert_eq!(&*table.get(StringRef::Id(2)).unwrap(), c"bc");
+    assert_eq!(&table.get(1).unwrap(), c"abc");
+    assert_eq!(&table.get(StringRef::Id(2)).unwrap(), c"bc");
 }
 
 #[test]
@@ -1549,11 +1556,11 @@ fn scalar_return_values() {
     let vm = p.build();
 
     let value = run(&vm, &mut TestContext::default(), get_text).unwrap();
-    assert_eq!(&*value.string().unwrap(), c"foo");
+    assert_eq!(&value.string().unwrap(), c"foo");
     assert_eq!(value.scalar().unwrap(), Value::try_from("foo").unwrap());
     // Builtins can be run directly too.
     let value = run(&vm, &mut TestContext::default(), hello).unwrap();
-    assert_eq!(&*value.string().unwrap(), c"hello");
+    assert_eq!(&value.string().unwrap(), c"hello");
     // Reading the return value as the wrong type is an error, but ignoring it never is.
     assert!(value.float().is_err());
     value.get::<()>().unwrap();
@@ -1601,19 +1608,23 @@ fn real_progs() {
         return;
     };
 
-    let main = vm.functions().get_by_name(c"main").unwrap().index;
+    let main = vm
+        .functions()
+        .get_by_name(&QcString::from_cstr(c"main"))
+        .unwrap()
+        .index;
     run(&vm, &mut TestContext::default(), main).unwrap();
 
     // `StartFrame` is a function global defined by `progdefs.h`.
     let start_frame = vm
         .global_defs()
         .iter()
-        .find(|def| &*def.name == c"StartFrame")
+        .find(|def| &def.name == c"StartFrame")
         .unwrap()
         .offset;
     let start_frame = function_index(&vm.initial_global(start_frame).unwrap());
     assert_eq!(
-        &*vm.functions().get_by_index(start_frame).unwrap().name,
+        &vm.functions().get_by_index(start_frame).unwrap().name,
         c"StartFrame"
     );
 }
@@ -1720,7 +1731,11 @@ fn missing_arguments_error_by_default() {
     assert_eq!(read_float(&vm, out), 0.);
 
     // The same goes for calls from the host.
-    let store = vm.functions().get_by_name(c"store").unwrap().index;
+    let store = vm
+        .functions()
+        .get_by_name(&QcString::from_cstr(c"store"))
+        .unwrap()
+        .index;
     let error = format!(
         "{:#}",
         run(&vm, &mut TestContext::default(), store).unwrap_err()
@@ -1787,8 +1802,8 @@ fn real_progs_missing_arguments() {
             if is_constant && !callee.is_builtin() && num_args < callee.args.len() {
                 found.push(format!(
                     "{} -> {} ({num_args} of {})",
-                    caller.name.to_string_lossy(),
-                    callee.name.to_string_lossy(),
+                    caller.name,
+                    callee.name,
                     callee.args.len()
                 ));
             }
@@ -1895,15 +1910,15 @@ fn progs_crc_must_match_defs() {
 #[test]
 fn builtin_argument_sizes_are_ignored() {
     let mut sizes = [0; MAX_ARGS];
-    let args = parse_arg_sizes(c"cvar", -45, 1, &sizes).unwrap();
+    let args = parse_arg_sizes(c"cvar".into(), -45, 1, &sizes).unwrap();
     assert!(args.is_empty());
 
     sizes[..2].copy_from_slice(&[3, 1]);
-    let args = parse_arg_sizes(c"setorigin", -2, 2, &sizes).unwrap();
+    let args = parse_arg_sizes(c"setorigin".into(), -2, 2, &sizes).unwrap();
     assert!(args.is_empty());
 
     // Too many arguments is still an error.
-    parse_arg_sizes(c"cvar", -45, MAX_ARGS as i32 + 1, &sizes).unwrap_err();
+    parse_arg_sizes(c"cvar".into(), -45, MAX_ARGS as i32 + 1, &sizes).unwrap_err();
 }
 
 /// QuakeC functions' argument sizes are used to copy their arguments, so must be valid.
@@ -1911,28 +1926,40 @@ fn builtin_argument_sizes_are_ignored() {
 fn quakec_argument_sizes_are_checked() {
     let mut sizes = [0; MAX_ARGS];
     sizes[..2].copy_from_slice(&[3, 1]);
-    let args = parse_arg_sizes(c"f", 10, 2, &sizes).unwrap();
+    let args = parse_arg_sizes(c"f".into(), 10, 2, &sizes).unwrap();
     assert_eq!(args.as_slice(), [ArgSize::Vector, ArgSize::Scalar]);
 
     // Sizes past `argc` aren't read.
     sizes[2] = 0;
-    parse_arg_sizes(c"f", 10, 2, &sizes).unwrap();
+    parse_arg_sizes(c"f".into(), 10, 2, &sizes).unwrap();
 
-    let err = parse_arg_sizes(c"f", 10, 3, &sizes).unwrap_err();
+    let err = parse_arg_sizes(c"f".into(), 10, 3, &sizes).unwrap_err();
     assert!(format!("{err}").contains("invalid argument size"), "{err}");
     sizes[2] = 2;
-    parse_arg_sizes(c"f", 10, 3, &sizes).unwrap_err();
+    parse_arg_sizes(c"f".into(), 10, 3, &sizes).unwrap_err();
 }
 
 /// `fteqcc` emits definitions with types Quake doesn't know (e.g. `0xe` for the struct array
 /// `intermission_levels[]` in LibreQuake), alongside definitions of their members.
 #[test]
 fn unknown_def_types_are_untyped() {
-    assert_eq!(def_type("Global", c"s", 0xe), VmScalarType::Void.into());
-    assert_eq!(def_type("Global", c"s", 9), VmScalarType::Void.into());
-    assert_eq!(def_type("Global", c"s", 8), VmScalarType::Void.into());
-    assert_eq!(def_type("Global", c"s", 1), VmScalarType::String.into());
-    assert_eq!(def_type("Global", c"v", 3), VmType::Vector);
+    assert_eq!(
+        def_type("Global", c"s".into(), 0xe),
+        VmScalarType::Void.into()
+    );
+    assert_eq!(
+        def_type("Global", c"s".into(), 9),
+        VmScalarType::Void.into()
+    );
+    assert_eq!(
+        def_type("Global", c"s".into(), 8),
+        VmScalarType::Void.into()
+    );
+    assert_eq!(
+        def_type("Global", c"s".into(), 1),
+        VmScalarType::String.into()
+    );
+    assert_eq!(def_type("Global", c"v".into(), 3), VmType::Vector);
 
     // The struct and its first member share an offset, in either order.
     for struct_first in [true, false] {
@@ -1940,7 +1967,7 @@ fn unknown_def_types_are_untyped() {
         let id = p.string_id("start");
         let struct_def = GlobalDef {
             save: false,
-            type_: def_type("Global", c"levels", 0xe),
+            type_: def_type("Global", c"levels".into(), 0xe),
             offset: p.next_global,
             name: cstring("levels"),
         };
@@ -1961,7 +1988,7 @@ fn unknown_def_types_are_untyped() {
     // The same goes for fields.
     for struct_first in [true, false] {
         let untyped = FieldDef {
-            type_: def_type("Field", c"s", 0xe),
+            type_: def_type("Field", c"s".into(), 0xe),
             offset: 0,
             name: cstring("s"),
         };
@@ -1990,7 +2017,7 @@ fn untyped_globals_are_raw_bits() {
         save: false,
         type_,
         offset,
-        name: name.into(),
+        name: QcString::from_cstr(name),
     };
     let raw = [
         0.5f32.to_le_bytes(),
@@ -2233,8 +2260,7 @@ fn real_progs_untyped_globals_convert() {
                 if let Err(e) = result {
                     errors.push(format!(
                         "{}: {:?} reads global {addr} ({bits:#x}) as {ty}: {e:#}",
-                        function.name.to_string_lossy(),
-                        statement.opcode,
+                        function.name, statement.opcode,
                     ));
                 }
             }

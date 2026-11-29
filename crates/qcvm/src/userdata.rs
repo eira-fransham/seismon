@@ -517,7 +517,7 @@ where
         let strings = self.execution.string_table;
         let scalars = self
             .execution
-            .with_args(&function_def.name, args, |mut exec| {
+            .with_args(function_def.name.clone(), args, |mut exec| {
                 exec.execute_def(&function_def)
             })?;
 

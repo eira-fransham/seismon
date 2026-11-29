@@ -1,15 +1,9 @@
 pub mod functions;
 pub mod globals;
 
-use std::{
-    cmp::Ordering,
-    ffi::CStr,
-    fmt,
-    ops::Deref,
-    sync::{Arc, LazyLock},
-};
+use std::{cmp::Ordering, ffi::CStr, fmt, ops::Deref, sync::Arc};
 
-use crate::{HashMap, userdata::DynEq as _};
+use crate::{HashMap, QcString, userdata::DynEq as _};
 #[cfg(feature = "reflect")]
 use bevy_reflect::Reflect;
 use glam::Vec3;
@@ -17,23 +11,6 @@ use num::FromPrimitive;
 use num_derive::FromPrimitive;
 
 use crate::{ErasedEntityHandle, entity::ScalarFieldDef, userdata::ErasedFunction};
-
-static NULL_STRING: LazyLock<Arc<CStr>> = LazyLock::new(|| Arc::from(c""));
-
-/// The null string.
-///
-/// QuakeC distinguishes the null string (string ID 0, which is what unset fields and globals hold)
-/// from other empty strings: a string is only "truthy" (to borrow a JavaScript term) if it is the
-/// null string, _not_ if it is simply empty. Hosts should use this value (rather than any empty
-/// string) for unset string fields.
-pub fn null_string() -> Arc<CStr> {
-    NULL_STRING.clone()
-}
-
-/// Returns `true` if `s` is equal to [`null_string`].
-pub fn is_null_string(s: &Arc<CStr>) -> bool {
-    Arc::ptr_eq(s, &NULL_STRING)
-}
 
 #[derive(Clone, Debug)]
 pub struct StringTable {
@@ -43,7 +20,7 @@ pub struct StringTable {
     /// strings: `qcc` can share the suffix of a string.
     data: Arc<[u8]>,
     /// The strings that start directly after a `\0`, so that common lookups don't allocate.
-    starts: HashMap<i32, Arc<CStr>>,
+    starts: HashMap<i32, QcString>,
 }
 
 impl StringTable {
@@ -59,7 +36,7 @@ impl StringTable {
             let next = CStr::from_bytes_until_nul(&data[offset..])?;
             // ID 0 is the null string, which is handled separately.
             if offset != 0 {
-                starts.insert(i32::try_from(offset)?, Arc::from(next));
+                starts.insert(i32::try_from(offset)?, QcString::from_cstr(next));
             }
             offset += next.count_bytes() + 1;
         }
@@ -70,12 +47,12 @@ impl StringTable {
         })
     }
 
-    pub fn get<I>(&self, id: I) -> anyhow::Result<Arc<CStr>>
+    pub fn get<I>(&self, id: I) -> anyhow::Result<QcString>
     where
         I: Into<StringRef>,
     {
         match id.into() {
-            StringRef::Id(0) => Ok(null_string()),
+            StringRef::Id(0) => Ok(Default::default()),
             StringRef::Id(id) => {
                 if let Some(s) = self.starts.get(&id) {
                     return Ok(s.clone());
@@ -86,7 +63,7 @@ impl StringTable {
                     .and_then(|id| self.data.get(id..))
                     .ok_or_else(|| anyhow::format_err!("No string with id {id}"))?;
 
-                Ok(CStr::from_bytes_until_nul(bytes)?.into())
+                Ok(QcString::from_cstr(CStr::from_bytes_until_nul(bytes)?))
             }
             StringRef::Temp(lit) => Ok(lit),
         }
@@ -309,18 +286,12 @@ pub struct GlobalDef {
     /// The offset of the global
     pub offset: u16,
     /// The name of the global
-    pub name: Arc<CStr>,
+    pub name: QcString,
 }
 
 impl fmt::Display for GlobalDef {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "{} {} = {}",
-            self.type_,
-            self.name.to_string_lossy(),
-            self.offset
-        )
+        write!(f, "{} {} = {}", self.type_, self.name, self.offset)
     }
 }
 
@@ -336,7 +307,7 @@ pub struct FieldDef {
     /// The byte offset of the field (usually not used in host bindings)
     pub offset: u16,
     /// The name of the field
-    pub name: Arc<CStr>,
+    pub name: QcString,
 }
 
 impl FieldDef {
@@ -381,13 +352,7 @@ impl Ord for FieldDef {
 
 impl fmt::Display for FieldDef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} {} = {}",
-            self.type_,
-            self.name.to_string_lossy(),
-            self.offset
-        )
+        write!(f, "{} {} = {}", self.type_, self.name, self.offset)
     }
 }
 
@@ -434,7 +399,7 @@ impl Default for VmFunctionRef {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StringRef {
     Id(i32),
-    Temp(Arc<CStr>),
+    Temp(QcString),
 }
 
 impl From<i32> for StringRef {
@@ -443,8 +408,8 @@ impl From<i32> for StringRef {
     }
 }
 
-impl From<Arc<CStr>> for StringRef {
-    fn from(value: Arc<CStr>) -> Self {
+impl From<QcString> for StringRef {
+    fn from(value: QcString) -> Self {
         Self::Temp(value)
     }
 }
@@ -459,7 +424,7 @@ impl StringRef {
     pub fn is_null(&self) -> bool {
         match self {
             Self::Id(id) => *id == 0,
-            Self::Temp(s) => is_null_string(s),
+            Self::Temp(s) => s.is_null(),
         }
     }
 }

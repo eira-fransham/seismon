@@ -1,6 +1,6 @@
 [package]
 name = "qcvm-defs-quake1"
-version = "0.5.0"
+version.workspace = true
 edition = "2024"
 description = "Quake 1 global, field and builtin definitions for qcvm"
 readme = "README.md"
@@ -12,4 +12,4 @@ repository.workspace = true
 [dependencies]
 num.workspace = true
 strum = { workspace = true, features = ["derive"] }
-qcvm = { version = "0.5", path = "../qcvm" }
+qcvm.workspace = true

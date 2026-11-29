@@ -1,6 +1,6 @@
 [package]
 name = "qcvm"
-version = "0.5.0"
+version.workspace = true
 edition = "2024"
 description = "A QuakeC runtime designed to be embedded"
 readme = "README.md"
@@ -19,6 +19,7 @@ hash32.workspace = true
 hashbrown.workspace = true
 glam.workspace = true
 itertools.workspace = true
+internment.workspace = true
 num.workspace = true
 num-traits.workspace = true
 num-derive.workspace = true

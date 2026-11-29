@@ -1,6 +1,6 @@
 [package]
 name = "run-qc"
-version = "0.5.0"
+version.workspace = true
 edition = "2024"
 description = "Run functions from a compiled QuakeC `progs.dat`"
 publish = false
@@ -13,4 +13,4 @@ repository.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
-qcvm = { version = "0.5", path = "../qcvm" }
+qcvm.workspace = true

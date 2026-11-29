@@ -35,10 +35,8 @@ use std::{
     borrow::Cow,
     cell::RefCell,
     collections::VecDeque,
-    ffi::{CStr, CString},
     fmt,
     num::NonZero,
-    str::FromStr as _,
     sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak},
 };
 
@@ -49,8 +47,8 @@ use bevy_ecs::{
 use bevy_math::Vec3;
 use bevy_mod_scripting_asset::Language;
 use bevy_mod_scripting_bindings::{
-    CurrentScriptAttachment, DynamicScriptFunction, ExternalError, FunctionCallContext,
-    FunctionInfo, InteropError, ReflectBase, ReflectReference, ScriptValue, ThreadScriptContext,
+    CurrentScriptAttachment, DynamicScriptFunction, FunctionCallContext, FunctionInfo,
+    InteropError, ReflectBase, ReflectReference, ScriptValue, ThreadScriptContext,
     ThreadWorldContainer, V, VariadicTuple, WorldAccessGuard, WorldExtensions, WorldGuard,
 };
 use bevy_mod_scripting_core::{
@@ -68,6 +66,8 @@ use qcvm::{
 };
 
 pub use qcvm;
+
+pub use qcvm::QcString;
 
 /// A function converting an arbitrary `PartialReflect` to a QuakeC value
 pub type ReflectToValue = fn(&dyn PartialReflect) -> Result<qcvm::Value, InteropError>;
@@ -177,75 +177,6 @@ fn vm_config(worldspawn: Entity) -> Result<QcVmConfig, InteropError> {
                 .into(),
             )
         })
-}
-
-/// A QuakeC string.
-///
-/// QuakeC strings are bytes rather than UTF-8 (Quake uses the high bit for "gold" text), and the
-/// null string (which unset fields hold) is distinct from other empty strings. The default value is
-/// the null string.
-#[derive(Reflect, Clone, PartialEq, Eq, Hash)]
-#[reflect(opaque, Clone, Debug, PartialEq, Hash, Default)]
-pub struct QcString(pub Arc<CStr>);
-
-impl QcString {
-    /// The null string.
-    pub fn null() -> Self {
-        Self(qcvm::null_string())
-    }
-
-    /// Whether this is the null string. Note that other strings can also be empty.
-    pub fn is_null(&self) -> bool {
-        qcvm::is_null_string(&self.0)
-    }
-
-    /// The bytes of the string, without the terminator.
-    pub fn as_bytes(&self) -> &[u8] {
-        self.0.to_bytes()
-    }
-
-    /// Creates a (non-null) string from bytes, which are truncated at the first NUL.
-    pub fn from_bytes(bytes: &[u8]) -> Self {
-        let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-        Self(
-            CString::new(&bytes[..len])
-                .expect("Interior NULs were removed")
-                .into(),
-        )
-    }
-
-    /// The string as UTF-8, replacing invalid sequences.
-    pub fn to_string_lossy(&self) -> Cow<'_, str> {
-        self.0.to_string_lossy()
-    }
-}
-
-impl Default for QcString {
-    fn default() -> Self {
-        Self::null()
-    }
-}
-
-impl fmt::Debug for QcString {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.is_null() {
-            f.write_str("null")
-        } else {
-            write!(f, "\"{}\"", self.as_bytes().escape_ascii())
-        }
-    }
-}
-
-impl From<&str> for QcString {
-    fn from(value: &str) -> Self {
-        Self::from_bytes(value.as_bytes())
-    }
-}
-
-impl From<Arc<CStr>> for QcString {
-    fn from(value: Arc<CStr>) -> Self {
-        Self(value)
-    }
 }
 
 /// A function defined by the `progs.dat` (either in QuakeC or as a builtin), by its index in the
@@ -482,11 +413,14 @@ fn magic_set<C: Component>(
 /// The key used to access a field defined by the `progs.dat` (see [`EntityHandle::get_dynamic`]):
 /// its name, or `{name}_x` etc. for the components of vector fields, as `qcc` names them.
 fn dynamic_field_key(def: &FieldDef, component: Option<VectorField>) -> ScriptValue {
-    let name = def.name.to_string_lossy();
-    ScriptValue::String(match component {
+    let name = &def.name;
+    match component {
         Some(component) => format!("{name}_{component}").into(),
-        None => name.into_owned().into(),
-    })
+        None => name
+            .to_string_lossy()
+            .map(|s| ScriptValue::from(s.into_owned()))
+            .unwrap_or(ScriptValue::Unit),
+    }
 }
 
 fn entity_to_erased(entity: Entity) -> ErasedEntityHandle {
@@ -516,7 +450,7 @@ fn interop_error_to_addr_error<T>(
 fn builtin_name<'a, T>(defs: &dyn ErasedDefs, def: &'a qcvm::FunctionDef<T>) -> Cow<'a, str> {
     match def.builtin_number().and_then(|n| defs.builtin_name(n)) {
         Some(name) => name.into(),
-        None => def.name.to_string_lossy(),
+        None => def.name.to_string_lossy().unwrap_or_default(),
     }
 }
 
@@ -980,7 +914,7 @@ impl ErasedFunction for BevyBuiltin {
 /// [`Vec3`], `[f32; 3]`, `f32`, `f64` and `bool`.
 pub fn default_reflect_to_value(value: &dyn PartialReflect) -> Result<qcvm::Value, InteropError> {
     if let Some(s) = value.try_downcast_ref::<QcString>() {
-        Ok(qcvm::Value::String(s.0.clone()))
+        Ok(qcvm::Value::String(s.clone()))
     } else if let Some(f) = value.try_downcast_ref::<QcFunction>() {
         Ok(FunctionIndex(f.0).to_value())
     } else if let Some(f) = value.try_downcast_ref::<QcField>() {
@@ -1024,11 +958,7 @@ fn bms_to_qcvm(
         &ScriptValue::Bool(b) => Ok(b.into()),
         &ScriptValue::Integer(i) => Ok(i.into()),
         &ScriptValue::Float(f) => Ok(f.into()),
-        ScriptValue::String(cow) => Ok(qcvm::Value::String(
-            CString::from_str(cow)
-                .map_err(|e| InteropError::External(ExternalError(Arc::new(e))))?
-                .into(),
-        )),
+        ScriptValue::String(cow) => Ok(qcvm::Value::String(QcString::from_str(cow))),
         ScriptValue::List(script_values) | ScriptValue::Tuple(VariadicTuple(script_values)) => {
             match script_values
                 .iter()
@@ -1116,9 +1046,12 @@ fn qcvm_to_bms(
             ScriptValue::Float(vec3.y as f64),
             ScriptValue::Float(vec3.z as f64),
         ]))),
-        qcvm::Value::String(cstr) => Ok(ScriptValue::Reference(ReflectReference::new_allocated(
-            QcString(cstr.clone()),
-        ))),
+        qcvm::Value::String(cstr) => Ok(ScriptValue::String(
+            cstr.to_string_lossy()
+                .unwrap_or_default()
+                .into_owned()
+                .into(),
+        )),
         qcvm::Value::Field(field) => Ok(ScriptValue::Reference(ReflectReference::new_allocated(
             QcField::from(*field),
         ))),
@@ -1195,25 +1128,17 @@ impl HostGlobals {
             return out;
         }
         for def in vm.global_defs() {
-            let Ok(name) = def.name.to_str() else {
+            let Some(name) = def.name.to_string_lossy() else {
                 continue;
             };
             // Globals in the defs are stored by the host anyway, by address.
-            if !names.contains(&name) || defs.global_by_name(name).is_some() {
+            if !names.contains(&&*name) || defs.global_by_name(&*name).is_some() {
                 continue;
             }
             let Ok(type_) = Type::try_from(def.type_) else {
                 continue;
             };
             if type_ == Type::Vector {
-                out.vectors.insert(
-                    def.offset,
-                    HostGlobal {
-                        name: name.to_owned(),
-                        offset: def.offset,
-                        type_,
-                    },
-                );
                 for (i, component) in VectorField::FIELDS.iter().enumerate() {
                     let offset = def.offset + i as u16;
                     out.scalars.insert(
@@ -1225,11 +1150,19 @@ impl HostGlobals {
                         },
                     );
                 }
+                out.vectors.insert(
+                    def.offset,
+                    HostGlobal {
+                        name: name.into_owned(),
+                        offset: def.offset,
+                        type_,
+                    },
+                );
             } else {
                 out.scalars.insert(
                     def.offset,
                     HostGlobal {
-                        name: name.to_owned(),
+                        name: name.into_owned(),
                         offset: def.offset,
                         type_,
                     },
@@ -1471,8 +1404,8 @@ impl QcVmContext {
             Some(func) => func,
             None => {
                 let weak = self.downgrade();
-                let info =
-                    FunctionInfo::default().with_name(def.name.to_string_lossy().into_owned());
+                let info = FunctionInfo::default()
+                    .with_name(def.name.to_string_lossy().unwrap_or_default().into_owned());
                 DynamicScriptFunction::from(
                     move |_caller: FunctionCallContext, args: VecDeque<ScriptValue>| match weak
                         .upgrade()
@@ -1648,7 +1581,7 @@ impl QcVmContext {
             .global_defs()
             .iter()
             .find(|def| {
-                def.name.to_bytes() == name.as_bytes()
+                def.name.as_bytes() == Some(name.as_bytes())
                     && self
                         .defs
                         .global(def.offset, qcvm::Type::AnyScalar)
@@ -1725,11 +1658,7 @@ impl IntoScriptPluginParams for QcScriptingPlugin {
                 _ => (Default::default(), &args[..]),
             };
 
-            let callback_cstr = CString::from_str(callback.as_ref()).map_err(|_| {
-                InteropError::Invariant(Box::new(
-                    "Callback name string contained internal NUL".to_string(),
-                ))
-            })?;
+            let callback_cstr = QcString::from_str(callback.as_ref());
 
             // `bevy_mod_scripting` runs callbacks such as `on_script_loaded`, which progs don't
             // usually define.

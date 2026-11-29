@@ -6,7 +6,7 @@ use std::{
     process::{Command, Output},
 };
 
-use qcvm::{ErasedAddrInfo, ErasedDefs, QcVm, Type, VmOptions};
+use qcvm::{ErasedAddrInfo, ErasedDefs, QcString, QcVm, Type, VmOptions};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -111,7 +111,7 @@ fn load_fixture() -> QcVm {
 }
 
 fn function_index(name: &str) -> i32 {
-    let name = std::ffi::CString::new(name).unwrap();
+    let name = QcString::from_str(name);
     load_fixture().functions().get_by_name(&name).unwrap().index
 }
 
@@ -119,7 +119,7 @@ fn global_offset(name: &str) -> u16 {
     load_fixture()
         .global_defs()
         .iter()
-        .find(|def| def.name.to_bytes() == name.as_bytes())
+        .find(|def| def.name.as_bytes() == Some(name.as_bytes()))
         .unwrap_or_else(|| panic!("No global named {name}"))
         .offset
 }
@@ -276,7 +276,7 @@ fn entity_args() {
     let offset = load_fixture()
         .field_defs()
         .iter()
-        .find(|def| def.name.to_bytes() == b"health")
+        .find(|def| def.name.as_bytes() == Some(b"health"))
         .unwrap()
         .offset;
     assert_eq!(

@@ -1,6 +1,9 @@
-use std::{ffi::CStr, sync::Arc};
+use std::sync::Arc;
 
-use crate::progs::{FieldDef, VectorField, VmScalarType, VmType};
+use crate::{
+    QcString,
+    progs::{FieldDef, VectorField, VmScalarType, VmType},
+};
 
 /// A single scalar of an entity field: either a scalar field, or one component of a vector field.
 #[derive(Clone, Debug)]
@@ -20,7 +23,7 @@ impl ScalarFieldDef {
     }
 
     /// The name of the whole field.
-    pub fn name(&self) -> Arc<CStr> {
+    pub fn name(&self) -> QcString {
         self.def.name.clone()
     }
 

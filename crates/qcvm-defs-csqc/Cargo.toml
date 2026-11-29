@@ -1,6 +1,6 @@
 [package]
 name = "qcvm-defs-csqc"
-version = "0.5.0"
+version.workspace = true
 edition = "2024"
 description = "Client-side QuakeC (CSQC) definitions for qcvm"
 readme = "README.md"
@@ -11,5 +11,5 @@ repository.workspace = true
 
 [dependencies]
 strum = { workspace = true, features = ["derive"] }
-qcvm = { version = "0.5", path = "../qcvm" }
-qcvm-defs-quake1 = { version = "0.5", path = "../qcvm-defs-quake1" }
+qcvm.workspace = true
+qcvm-defs-quake1 = { version = "0.4", path = "../qcvm-defs-quake1" }

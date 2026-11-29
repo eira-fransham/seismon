@@ -9,8 +9,7 @@ use std::{
     fmt,
     num::{NonZeroIsize, NonZeroU64},
     ops::{ControlFlow, Range},
-    str::FromStr,
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
 use anyhow::Context as _;
@@ -31,11 +30,14 @@ use crate::{
     userdata::{AddrError, ErasedContext, ErasedFunction, QcType},
 };
 
+mod arc_cstring;
 mod entity;
 mod load;
 mod ops;
 mod progs;
 pub mod userdata;
+
+pub use arc_cstring::QcString;
 
 #[cfg(test)]
 mod tests;
@@ -50,7 +52,6 @@ pub use crate::{
     progs::{
         EntityRef, FieldDef, GlobalDef, VectorField, VmScalarType, VmType,
         functions::{Builtin, BuiltinDef, FunctionDef, FunctionRegistry, MAX_ARGS},
-        is_null_string, null_string,
     },
 };
 
@@ -397,7 +398,7 @@ pub enum Value {
     Vector(Vec3),
     /// A refcounted string pointer. Quake strings are not strictly ascii, but cannot have internal
     /// `NUL`, so `CStr` is used.
-    String(Arc<CStr>),
+    String(QcString),
     /// A reference to an entity field, e.g. the field argument of Quake's `find`.
     Field(FieldRef),
 }
@@ -547,7 +548,7 @@ impl<'a> ReturnValue<'a> {
     }
 
     /// Reads the return value as a string.
-    pub fn string(&self) -> anyhow::Result<Arc<CStr>> {
+    pub fn string(&self) -> anyhow::Result<QcString> {
         let string: StringRef = self.first().try_into()?;
         self.strings.get(string)
     }
@@ -607,7 +608,7 @@ impl_from_return_value!(
     f32 => float,
     Vec3 => vector,
     EntityRef => entity,
-    Arc<CStr> => string,
+    QcString => string,
     Function => function,
     FieldRef => field,
 );
@@ -701,7 +702,7 @@ impl Value {
             Type::Function => Value::Function(Function::NULL),
             Type::Vector => Value::Vector(Vec3::ZERO),
             Type::Float => Value::Float(0.),
-            Type::String => Value::String(null_string()),
+            Type::String => Value::String(QcString::NULL),
             Type::Field => Value::Field(FieldRef::default()),
         }
     }
@@ -802,7 +803,7 @@ impl TryFrom<&str> for Value {
     type Error = anyhow::Error;
 
     fn try_from(value: &str) -> anyhow::Result<Self> {
-        Ok(Self::String(CString::from_str(value)?.into()))
+        Ok(Self::String(value.into()))
     }
 }
 
@@ -853,8 +854,8 @@ impl From<[f32; 3]> for Value {
     }
 }
 
-impl From<Arc<CStr>> for Value {
-    fn from(value: Arc<CStr>) -> Self {
+impl From<QcString> for Value {
+    fn from(value: QcString) -> Self {
         Self::String(value)
     }
 }
@@ -934,7 +935,7 @@ impl TryFrom<Value> for Vec3 {
     }
 }
 
-impl TryFrom<Value> for Arc<CStr> {
+impl TryFrom<Value> for QcString {
     type Error = anyhow::Error;
 
     fn try_from(value: Value) -> Result<Self, Self::Error> {
@@ -1467,7 +1468,7 @@ pub enum FunctionRef {
     /// function pointers.
     Index(i32),
     /// A function specified by name.
-    Name(Arc<CStr>),
+    Name(QcString),
 }
 
 impl From<i32> for FunctionRef {
@@ -1482,21 +1483,16 @@ impl From<FunctionIndex> for FunctionRef {
     }
 }
 
-impl From<Arc<CStr>> for FunctionRef {
-    fn from(value: Arc<CStr>) -> Self {
+impl From<QcString> for FunctionRef {
+    fn from(value: QcString) -> Self {
         Self::Name(value)
     }
 }
 
+// We don't implement `From<CString>` so consumers don't allocate when unnecessary.
 impl From<&CStr> for FunctionRef {
     fn from(value: &CStr) -> Self {
-        value.to_owned().into()
-    }
-}
-
-impl From<CString> for FunctionRef {
-    fn from(value: CString) -> Self {
-        Arc::<CStr>::from(value).into()
+        QcString::from_cstr(value).into()
     }
 }
 
@@ -1504,7 +1500,9 @@ impl TryFrom<String> for FunctionRef {
     type Error = std::ffi::NulError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Ok(CString::new(value)?.into())
+        let cstring = CString::new(value)?;
+
+        Ok(cstring.as_c_str().into())
     }
 }
 
@@ -1515,6 +1513,9 @@ impl TryFrom<&str> for FunctionRef {
         value.to_owned().try_into()
     }
 }
+
+pub(crate) static ANONYMOUS_FUNCTION_NAME: LazyLock<QcString> =
+    LazyLock::new(|| QcString::from_cstr(c"{anonymous}"));
 
 impl QcVm {
     /// Load the runtime from a `progs.dat` file compiled against the defs `D`, with the default
@@ -1719,18 +1720,18 @@ impl QcVm {
         let limits = Limits::default();
         let mut ctx = self.execution_ctx(context, &limits, params);
 
-        let scalars = ctx.enter_builtin(c"{anonymous}", function, num_params)?;
+        let scalars = ctx.enter_builtin(ANONYMOUS_FUNCTION_NAME.clone(), function, num_params)?;
         Ok(ReturnValue::new(scalars, &self.progs.string_table))
     }
 }
 
 #[derive(Default, Debug)]
-struct BacktraceFrame<'a>(Option<(&'a CStr, &'a BacktraceFrame<'a>)>);
+struct BacktraceFrame<'a>(Option<(QcString, &'a BacktraceFrame<'a>)>);
 
 impl fmt::Display for BacktraceFrame<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some((function, prev)) = self.0 {
-            write!(f, "{}", function.to_string_lossy())?;
+        if let Some((function, prev)) = &self.0 {
+            write!(f, "{}", function)?;
 
             prev.fmt(f)
         } else {
@@ -1949,7 +1950,7 @@ where
     Ctx: ?Sized + AsErasedContext,
     Alloc: ScopedAlloc,
 {
-    fn with_args<F, A, O>(&mut self, name: &CStr, params: A, func: F) -> O
+    fn with_args<F, A, O>(&mut self, name: QcString, params: A, func: F) -> O
     where
         F: FnOnce(ExecutionCtx<'_, dyn ErasedContext, BumpScope<'_>, CallArgs<A>>) -> O,
         A: QcParams,
@@ -1958,7 +1959,7 @@ where
     }
 
     /// Runs `func` in a new frame (named `name`) whose memory is `local`.
-    fn with_memory<F, M, O>(&mut self, name: &CStr, local: M, func: F) -> O
+    fn with_memory<F, M, O>(&mut self, name: QcString, local: M, func: F) -> O
     where
         F: FnOnce(ExecutionCtx<'_, dyn ErasedContext, BumpScope<'_>, M>) -> O,
     {
@@ -1982,7 +1983,7 @@ where
                     global,
                     last_ret: None,
                 },
-                backtrace: BacktraceFrame(Some((name, backtrace))),
+                backtrace: BacktraceFrame(Some((name.clone(), backtrace))),
                 context: context.as_erased_mut(),
                 limits,
                 compat,
@@ -2073,26 +2074,29 @@ where
         site: CallSite,
     ) -> anyhow::Result<()> {
         let takes = function.args.len();
-        let name = function.name.to_string_lossy();
 
         match num_args.cmp(&takes) {
             std::cmp::Ordering::Equal => {}
             std::cmp::Ordering::Greater => {
+                let name = &function.name;
                 tracing::debug!("{name} called with {num_args} args, but it takes {takes}");
             }
-            std::cmp::Ordering::Less => match self.compat.options.missing_arguments {
-                MissingArguments::Error => {
-                    anyhow::bail!("{name} called with {num_args} args, but it takes {takes}")
-                }
-                MissingArguments::Stale => {
-                    if self.compat.warned_missing_arguments.lock().insert(site) {
-                        tracing::warn!(
-                            "{name} called with {num_args} args, but it takes {takes}: using the \
+            std::cmp::Ordering::Less => {
+                let name = &function.name;
+                match self.compat.options.missing_arguments {
+                    MissingArguments::Error => {
+                        anyhow::bail!("{name} called with {num_args} args, but it takes {takes}")
+                    }
+                    MissingArguments::Stale => {
+                        if self.compat.warned_missing_arguments.lock().insert(site) {
+                            tracing::warn!(
+                                "{name} called with {num_args} args, but it takes {takes}: using the \
                              values left in the parameter slots ({site:?})"
-                        );
+                            );
+                        }
                     }
                 }
-            },
+            }
         }
 
         Ok(())
@@ -2134,7 +2138,7 @@ where
             // Running a builtin directly is allowed, it just runs the host's function.
             Err(builtin) => {
                 let func = self.context.dyn_builtin(&builtin)?;
-                self.enter_builtin(&builtin.name, &*func, num_args)?
+                self.enter_builtin(builtin.name, &*func, num_args)?
             }
         };
 
@@ -2161,13 +2165,13 @@ where
         if depth + 1 >= MAX_CALL_DEPTH {
             anyhow::bail!(
                 "Call stack overflow calling {}: more than {MAX_CALL_DEPTH} nested calls",
-                function.name.to_string_lossy()
+                function.name,
             );
         }
 
         let initial_locals = memory.global.maximal_initial_range(function.frame_range());
 
-        tracing::debug!(target: "qcvm::calls", "Calling QuakeC function {}", function.name.to_string_lossy());
+        tracing::debug!(target: "qcvm::calls", "Calling QuakeC function {}", function.name);
 
         limits.depth.set(depth + 1);
 
@@ -2201,7 +2205,7 @@ where
             let mut out = ExecutionCtx {
                 memory: new_memory,
                 alloc,
-                backtrace: BacktraceFrame(Some((&function.name, &*backtrace))),
+                backtrace: BacktraceFrame(Some((function.name.clone(), &*backtrace))),
                 context: &mut **context,
                 limits,
                 compat,
@@ -2215,13 +2219,13 @@ where
 
         limits.depth.set(depth);
 
-        result.with_context(|| format!("in {}", function.name.to_string_lossy()))
+        result.with_context(|| format!("in {}", function.name))
     }
 
     /// The names of the functions currently being executed, innermost first.
-    pub fn backtrace(&self) -> impl Iterator<Item = &'_ CStr> + '_ {
+    pub fn backtrace(&self) -> impl Iterator<Item = QcString> + '_ {
         std::iter::successors(self.backtrace.0.as_ref(), |(_, prev)| prev.0.as_ref())
-            .map(|(name, _)| *name)
+            .map(|(name, _)| name.clone())
     }
 
     /// Logs the QuakeC call stack, if `force` is set or backtraces are enabled with
@@ -2234,7 +2238,7 @@ where
             let frames = self
                 .backtrace()
                 .enumerate()
-                .map(|(depth, name)| format!("{depth}: {}", name.to_string_lossy()))
+                .map(|(depth, name)| format!("{depth}: {}", name))
                 .collect::<Vec<_>>()
                 .join("\n");
             tracing::warn!("QuakeC backtrace:\n{frames}");

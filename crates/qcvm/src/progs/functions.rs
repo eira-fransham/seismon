@@ -1,7 +1,6 @@
-use std::ffi::CStr;
-use std::{fmt, ops::Range, sync::Arc};
+use std::{fmt, ops::Range};
 
-use crate::{FunctionRef, HashMap, Type};
+use crate::{FunctionRef, HashMap, QcString, Type};
 use arc_slice::ArcSlice;
 use arrayvec::ArrayVec;
 #[cfg(feature = "reflect")]
@@ -179,9 +178,9 @@ pub struct FunctionDef<T = FunctionBody> {
     /// by the host.
     pub offset: i32,
     /// The name of this function.
-    pub name: Arc<CStr>,
+    pub name: QcString,
     /// The source file that this function is defined in.
-    pub source: Arc<CStr>,
+    pub source: QcString,
     /// First N args get copied to the local stack.
     pub args: ArrayVec<Type, MAX_ARGS>,
     /// If the function is defined in QuakeC, the function body.
@@ -297,7 +296,7 @@ impl QcFunctionDef {
 pub struct FunctionRegistry {
     /// Functions in `progs.dat` order, so that function pointers index into this.
     by_index: Box<[FunctionDef]>,
-    by_name: HashMap<Arc<CStr>, i32>,
+    by_name: HashMap<QcString, i32>,
 }
 
 impl FunctionRegistry {
@@ -371,7 +370,7 @@ impl FunctionRegistry {
     {
         match func.into() {
             FunctionRef::Index(i) => self.get_by_index(i),
-            FunctionRef::Name(name) => self.get_by_name(name),
+            FunctionRef::Name(name) => self.get_by_name(&name),
         }
     }
 
@@ -390,12 +389,7 @@ impl FunctionRegistry {
     }
 
     /// Get a function by its name.
-    pub fn get_by_name<F>(&self, func: F) -> anyhow::Result<&FunctionDef>
-    where
-        F: AsRef<CStr>,
-    {
-        let func = func.as_ref();
-
+    pub fn get_by_name(&self, func: &QcString) -> anyhow::Result<&FunctionDef> {
         self.by_name
             .get(func)
             .and_then(|index| self.by_index.get(*index as usize))
