@@ -1046,12 +1046,9 @@ fn qcvm_to_bms(
             ScriptValue::Float(vec3.y as f64),
             ScriptValue::Float(vec3.z as f64),
         ]))),
-        qcvm::Value::String(cstr) => Ok(ScriptValue::String(
-            cstr.to_string_lossy()
-                .unwrap_or_default()
-                .into_owned()
-                .into(),
-        )),
+        qcvm::Value::String(cstr) => Ok(ScriptValue::Reference(ReflectReference::new_allocated(
+            cstr.clone(),
+        ))),
         qcvm::Value::Field(field) => Ok(ScriptValue::Reference(ReflectReference::new_allocated(
             QcField::from(*field),
         ))),
@@ -1796,7 +1793,8 @@ impl bevy_app::Plugin for QcScriptingPlugin {
     fn build(&self, app: &mut bevy_app::App) {
         app.register_type::<QcEntity>()
             .register_type::<QcWorldspawn>()
-            .register_type::<QcOwnedBy>();
+            .register_type::<QcOwnedBy>()
+            .register_type::<QcString>();
         self.scripting_plugin.build(app);
     }
 

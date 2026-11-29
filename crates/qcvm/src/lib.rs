@@ -30,14 +30,14 @@ use crate::{
     userdata::{AddrError, ErasedContext, ErasedFunction, QcType},
 };
 
-mod arc_cstring;
 mod entity;
 mod load;
 mod ops;
 mod progs;
+mod qcstring;
 pub mod userdata;
 
-pub use arc_cstring::QcString;
+pub use qcstring::QcString;
 
 #[cfg(test)]
 mod tests;

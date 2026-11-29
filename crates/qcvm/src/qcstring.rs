@@ -1,11 +1,10 @@
-//! `ArcCString` split into its own module
-//!
-//! We want to unsafely enforce the invariant that the `ArcIntern<[u8]>` field
-//! of `ArcCString` is always a valid `CStr`. In particular, that it includes
-//! the NUL byte. This module acts as a safety boundary for that implementation.
+//! The `QcString` implementation, in its own module to ensure that we always
+//! use its public interface.
 
 use std::{ffi::CStr, fmt};
 
+#[cfg(feature = "reflect")]
+use bevy_reflect::{Reflect, std_traits::*};
 use internment::ArcIntern;
 
 /// The type used for strings in the VM.
@@ -15,6 +14,11 @@ use internment::ArcIntern;
 /// "gold" text). Additionally, we intern strings for fast comparison and to
 /// easily pass them around.
 #[derive(PartialOrd, PartialEq, Ord, Eq, Hash, Default, Clone)]
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[cfg_attr(
+    feature = "reflect",
+    reflect(opaque, PartialOrd, PartialEq, Hash, Default, Clone)
+)]
 pub struct QcString(Option<ArcIntern<[u8]>>);
 
 impl PartialEq<CStr> for QcString {
@@ -54,6 +58,34 @@ impl QcString {
         self.0.as_ref().map(AsRef::as_ref)
     }
 
+    /// Construct a [`QcString`] from a sequence of bytes that does not contain NUL
+    ///
+    /// Usually you want to use [`Self::from_bytes`], but this can be used to avoid
+    /// the check if you know that the bytes has no NUL. You can't cause memory
+    /// unsafety with this function, so it isn't marked `unsafe`, but most code
+    /// using this type will assume no internal NULs.
+    pub fn from_bytes_without_nul(bytes: &[u8]) -> Self {
+        Self(Some(ArcIntern::from(bytes)))
+    }
+
+    /// Construct a [`QcString`] from an arbitrary sequence of bytes
+    ///
+    /// This will only read up until the first NUL byte.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let length_until_nul = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        Self::from_bytes_without_nul(&bytes[0..length_until_nul])
+    }
+
+    /// Create a new [`ArcCString`] from a reference to a [`CStr`].
+    pub fn from_cstr(val: &CStr) -> Self {
+        Self::from_bytes_without_nul(val.to_bytes())
+    }
+
+    /// Create a new [`ArcCString`] from a reference to a [`str`].
+    pub fn from_str(val: &str) -> Self {
+        Self::from_bytes(val.as_bytes())
+    }
+
     /// Get this [`ArcCString`] as a [`Cow<str>`].
     ///
     /// See [`String::from_utf8_lossy`].
@@ -82,15 +114,9 @@ impl fmt::Display for QcString {
     }
 }
 
-impl QcString {
-    /// Create a new [`ArcCString`] from a reference to a [`CStr`].
-    pub fn from_cstr(val: &CStr) -> Self {
-        Self(Some(ArcIntern::from(val.to_bytes())))
-    }
-
-    /// Create a new [`ArcCString`] from a reference to a [`str`].
-    pub fn from_str(val: &str) -> Self {
-        Self(Some(ArcIntern::from(val.as_bytes())))
+impl From<&str> for QcString {
+    fn from(value: &str) -> Self {
+        Self::from_str(value)
     }
 }
 
@@ -100,8 +126,8 @@ impl From<&CStr> for QcString {
     }
 }
 
-impl From<&str> for QcString {
-    fn from(value: &str) -> Self {
-        Self::from_str(value)
+impl From<&[u8]> for QcString {
+    fn from(value: &[u8]) -> Self {
+        Self::from_bytes(value)
     }
 }
