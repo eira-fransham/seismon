@@ -45,7 +45,7 @@ snafu = "0.8"
 strum = "0.27"
 tracing = "^0.1"
 
-qcvm = { version = "0.4", path = "crates/qcvm", features = ["reflect"] }
+qcvm = { version = "0.4", path = "crates/qcvm" }
 
 bevy_reflect = "0.20"
 
@@ -56,7 +56,7 @@ num.workspace = true
 parking_lot.workspace = true
 bevy_reflect.workspace = true
 
-qcvm.workspace = true
+qcvm = { workspace = true, features = ["reflect"] }
 
 bevy_ecs = "0.20"
 bevy_asset = "0.20"
