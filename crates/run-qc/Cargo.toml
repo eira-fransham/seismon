@@ -3,7 +3,6 @@ name = "run-qc"
 version.workspace = true
 edition = "2024"
 description = "Run functions from a compiled QuakeC `progs.dat`"
-publish = false
 
 authors.workspace = true
 license.workspace = true
