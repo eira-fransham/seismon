@@ -1,3 +1,0 @@
-[submodule "crates/seismon-bsp"]
-	path = crates/seismon-bsp
-	url = git@github.com:eira-fransham/seismon-bsp.git
