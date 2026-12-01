@@ -1,0 +1,6 @@
+[submodule "crates/bevy_mod_scripting_qcvm"]
+	path = crates/bevy_mod_scripting_qcvm
+	url = git@github.com:eira-fransham/bevy_mod_scripting_qcvm.git
+[submodule "crates/seismon-bsp"]
+	path = crates/seismon-bsp
+	url = git@github.com:eira-fransham/seismon-bsp.git
