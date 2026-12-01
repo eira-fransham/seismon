@@ -1,0 +1,73 @@
+[package]
+name = "bevy_mod_scripting_qcvm"
+version.workspace = true
+edition = "2024"
+description = "A QuakeC runtime for scripting Bevy games"
+readme = "README.md"
+
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[workspace]
+members = [
+    "crates/qcvm",
+    "crates/qcvm-defs-quake1",
+    "crates/qcvm-defs-csqc",
+    "crates/run-qc",
+]
+
+[workspace.package]
+version = "0.4.0"
+authors = ["Eira Fransham <eira.fransham@gmail.com>"]
+# Needs to be licensed under GPL to be compatible with Quake 1's license.
+license = "GPL-2.0"
+repository = "https://github.com/eira-fransham/bevy_mod_scripting_qcvm"
+
+[workspace.dependencies]
+anyhow = "1.0"
+arc-slice = "0.1"
+arrayvec = "0.7"
+bump-scope = "1.4"
+clap = { version = "4", features = ["derive"] }
+byteorder = "1.5"
+hash32 = "1.0"
+hashbrown = "0.16"
+glam = "0.33"
+itertools = "0.14"
+internment = { version = "0.8", features = ["arc"] }
+num = "0.4"
+num-traits = "0.2"
+num-derive = "0.4"
+parking_lot = "0.12"
+serde_json = "1"
+snafu = "0.8"
+strum = "0.27"
+tracing = "^0.1"
+
+qcvm = { version = "0.4", path = "crates/qcvm" }
+
+bevy_reflect = "0.20"
+
+[dependencies]
+hashbrown.workspace = true
+itertools.workspace = true
+num.workspace = true
+parking_lot.workspace = true
+bevy_reflect.workspace = true
+
+qcvm = { workspace = true, features = ["reflect"] }
+
+bevy_ecs = "0.20"
+bevy_asset = "0.20"
+bevy_app = "0.20"
+bevy_log = "0.20"
+bevy_math = "0.20"
+bevy_platform = "0.20"
+
+bevy_mod_scripting_core = "0.24"
+bevy_mod_scripting_script = "0.24"
+bevy_mod_scripting_display = "0.24"
+bevy_mod_scripting_bindings = "0.24"
+bevy_mod_scripting_asset = "0.24"
+bevy_mod_scripting_world = "0.24"
