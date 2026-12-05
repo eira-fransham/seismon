@@ -163,7 +163,7 @@ fn apply_flat_lighting(
     for (entity, mut mesh, child_of) in &mut unlit {
         if wants_flat(child_of) {
             mesh.set_changed();
-            commands.entity(entity).insert(Lightmap {
+            commands.entity(entity).try_insert(Lightmap {
                 image: lightmap.0.clone(),
                 uv_rect: Rect::new(0., 0., 1., 1.),
                 bicubic_sampling: false,
@@ -174,7 +174,7 @@ fn apply_flat_lighting(
     for (entity, mut mesh, child_of) in &mut lit {
         if !wants_flat(child_of) {
             mesh.set_changed();
-            commands.entity(entity).remove::<Lightmap>();
+            commands.entity(entity).try_remove::<Lightmap>();
         }
     }
 }

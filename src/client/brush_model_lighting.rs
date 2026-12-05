@@ -8,7 +8,7 @@ use bevy::{
 use bevy_mod_mdl::MdlFlatLighting;
 use seismon_bsp::{bsp::lighting::AnimatedLightingHandle, geometry::BrushGeometry};
 
-use super::{Connection, state::Worldspawn};
+use super::{Connection, ServerMessageSystems, state::Worldspawn};
 
 pub(crate) struct BrushModelLightingPlugin;
 
@@ -17,7 +17,9 @@ impl Plugin for BrushModelLightingPlugin {
         // In `Update` so that the meshes are re-specialized in this frame's `PostUpdate`.
         app.add_systems(
             Update,
-            (mark_item_brush_models, mark_item_lighting, apply_item_lighting).chain(),
+            (mark_item_brush_models, mark_item_lighting, apply_item_lighting)
+                .chain()
+                .after(ServerMessageSystems),
         );
     }
 }

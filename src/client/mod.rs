@@ -262,6 +262,13 @@ pub fn default_world_camera() -> impl Bundle {
     )
 }
 
+/// Parses and applies this frame's server messages, which spawn and despawn entities (e.g. the
+/// view's cameras and the worldspawn), then follows the server's time. Needs to be run before
+/// anything that queries those entities, otherwise they'll crash when trying to run commands
+/// (as the entities will be despawned after querying but before commands are applied)
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ServerMessageSystems;
+
 pub const OVERLAY_RENDER_LAYER: Layer = 1;
 
 /// The camera rendering a view of the world, as opposed to its overlay camera (which has render
@@ -454,6 +461,7 @@ where
                     systems::follow_server_time,
                 )
                     .chain()
+                    .in_set(ServerMessageSystems)
                     .run_if(connecting_or_in_game()),
             )
             // Interpolate towards the messages that just arrived, at the time chosen for them.
@@ -534,7 +542,7 @@ where
             // Quake has no ambient light: unlit areas are dark, and models are lit by the map's
             // irradiance volume, or by flat light if it has none.
             .insert_resource(GlobalAmbientLight::NONE)
-            .add_systems(Update, update_model_flat_lighting)
+            .add_systems(Update, update_model_flat_lighting.after(ServerMessageSystems))
             .add_plugins(sky::SkyPlugin)
             .add_plugins(model_instance::ModelInstancePlugin)
             .add_plugins(blob_shadow::BlobShadowPlugin)

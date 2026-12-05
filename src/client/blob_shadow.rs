@@ -33,7 +33,7 @@ use qbsp::data::bspx::BspxData;
 use seismon_bsp::{bsp::Bsp, geometry::BrushGeometry};
 
 use super::{
-    ClientRoot, Connection,
+    ClientRoot, Connection, ServerMessageSystems,
     brush_model_lighting::ItemBrushModel,
     state::{ViewModel, Worldspawn},
 };
@@ -102,7 +102,10 @@ impl Plugin for BlobShadowPlugin {
 
         app.add_plugins(MaterialPlugin::<BlobShadowMaterial>::default())
             .add_systems(Startup, init_blob_shadow_assets)
-            .add_systems(Update, (update_shadow_material, spawn_blob_shadows))
+            .add_systems(
+                Update,
+                (update_shadow_material, spawn_blob_shadows).after(ServerMessageSystems),
+            )
             .add_systems(
                 PostUpdate,
                 place_blob_shadows
