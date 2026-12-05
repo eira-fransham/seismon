@@ -1,18 +1,22 @@
-//! Soft blob shadows under models, which ground them in the world without real-time lights.
+//! Soft shadows under models, which ground them in the world without real-time lights.
 //!
 //! Each model gets a box under its feet, drawn with [`BlobShadowMaterial`], which darkens the
-//! surfaces inside it using the camera's depth prepass. The shadow points straight down, like
-//! Half-Life's. This is the fallback for maps without a light grid: a light-grid-aware shadow
-//! would replace the shader's falloff, keeping the same per-model boxes.
+//! surfaces inside it using the camera's depth prepass. There are two kinds of shadow:
+//!
+//! - [`ShadowMode::Ellipsoid`]: the model is approximated by an ellipsoid, which softly blocks
+//!   the light coming from the direction that the map's light grid (irradiance volume) says it
+//!   comes from. The box is wider, so that the shadow can fall to one side.
+//! - [`ShadowMode::Blob`]: a soft circle straight down, like Half-Life's. This is the fallback
+//!   when models aren't lit by a light grid ([`MdlFlatLighting`]).
 //!
 //! Models that are mostly fullbright (flames, torches) are light sources rather than lit objects,
 //! so they don't cast shadows.
 
 use bevy::{
-    math::Affine3A,
     asset::{AssetPath, embedded_asset, embedded_path},
     camera::visibility::VisibilitySystems,
-    mesh::MeshVertexBufferLayoutRef,
+    math::Affine3A,
+    mesh::{MeshTag, MeshVertexBufferLayoutRef},
     pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin},
     prelude::*,
     render::render_resource::{
@@ -23,10 +27,16 @@ use bevy::{
     transform::TransformSystems,
 };
 use bevy_mod_commands::{CvarCache, Registry};
-use bevy_mod_mdl::{CalculatedMdlSettings, Mdl};
+use bevy_mod_mdl::{CalculatedMdlSettings, Mdl, MdlFlatLighting};
 use serde::Deserialize;
 
-use super::{ClientRoot, Connection, state::ViewModel};
+use qbsp::data::bspx::BspxData;
+use seismon_bsp::bsp::Bsp;
+
+use super::{
+    ClientRoot, Connection,
+    state::{ViewModel, Worldspawn},
+};
 
 /// How far above a model's feet the shadow box reaches, in Quake units. Catches floors that are
 /// slightly higher than the feet (slopes, stairs).
@@ -44,6 +54,45 @@ const MAX_FULLBRIGHT_FRACTION: f32 = 0.5;
 /// The shadow's radius relative to the average horizontal half-extent of the model's frame.
 /// Frame bounds include outstretched limbs and weapons, so the body is narrower than them.
 const RADIUS_SCALE: f32 = 0.9;
+
+/// Which kind of shadow models cast. See the [module docs](self).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadowMode {
+    Blob,
+    Ellipsoid,
+}
+
+impl ShadowMode {
+    /// The mode chosen by `r_shadows`, or `None` for no shadows. Ellipsoid shadows need the
+    /// light grid, so they fall back to blobs when models aren't lit by it.
+    fn new(vars: &ShadowVars, flat_lighting: &MdlFlatLighting) -> Option<Self> {
+        if vars.r_shadows <= 0. {
+            None
+        } else if vars.r_shadows >= 2. && !flat_lighting.enabled {
+            Some(Self::Ellipsoid)
+        } else {
+            Some(Self::Blob)
+        }
+    }
+
+    /// The half-width of the shadow box, relative to the shadow's radius.
+    fn spread(self) -> f32 {
+        match self {
+            Self::Blob => 1.,
+            // Room for the shadow to fall to one side, at the lowest light elevation that the
+            // shader allows.
+            Self::Ellipsoid => 4.,
+        }
+    }
+
+    /// The `mode` value of [`BlobShadowParams`].
+    fn shader_value(self) -> u32 {
+        match self {
+            Self::Blob => 0,
+            Self::Ellipsoid => 1,
+        }
+    }
+}
 
 pub(crate) struct BlobShadowPlugin;
 
@@ -65,7 +114,7 @@ impl Plugin for BlobShadowPlugin {
 
 #[derive(Deserialize, Clone, Copy, Debug)]
 pub struct ShadowVars {
-    /// 0: no shadows, 1: blob shadows.
+    /// 0: no shadows, 1: blob shadows, 2: ellipsoid shadows (blobs without a light grid).
     pub r_shadows: f32,
     /// The darkness at the centre of a shadow, from 0 to 1.
     pub r_shadowalpha: f32,
@@ -84,6 +133,13 @@ pub struct BlobShadowParams {
     pub opacity: f32,
     /// The height of the model's feet in the box's local space (-0.5 to 0.5).
     pub feet_z: f32,
+    /// [`ShadowMode::shader_value`].
+    pub mode: u32,
+    /// [`ShadowMode::spread`].
+    pub spread: f32,
+    /// How far the light grid is sampled either side of a model along Quake's X and Y axes, to
+    /// find which way the light gets brighter: one grid cell, in world units.
+    pub gradient_offset: Vec2,
 }
 
 impl Material for BlobShadowMaterial {
@@ -141,6 +197,9 @@ fn init_blob_shadow_assets(
             params: BlobShadowParams {
                 opacity: 0.,
                 feet_z: 0.5 - SHADOW_LIFT / SHADOW_HEIGHT,
+                mode: ShadowMode::Blob.shader_value(),
+                spread: ShadowMode::Blob.spread(),
+                gradient_offset: Vec2::ZERO,
             },
         }),
     });
@@ -170,18 +229,53 @@ fn shadow_vars(client: &(&Registry, &CvarCache<ShadowVars>)) -> Option<ShadowVar
     }
 }
 
+/// The spacing of the BSP's light grid cells, in Quake units, from the same light grid that
+/// `seismon_bsp` makes the irradiance volume from (`LIGHTGRIDS` if there is one, else
+/// `LIGHTGRID_OCTREE`).
+fn light_grid_step(bspx: &BspxData) -> Option<Vec3> {
+    bspx.light_grids
+        .as_ref()
+        .and_then(|grids| grids.first())
+        .map(|grid| grid.step)
+        .or_else(|| bspx.light_grid_octree.as_ref().map(|grid| grid.step))
+}
+
 fn update_shadow_material(
     client: Single<(&Registry, &CvarCache<ShadowVars>), With<ClientRoot>>,
+    flat_lighting: Res<MdlFlatLighting>,
+    conn: Option<Res<Connection>>,
+    worldspawns: Query<(&Worldspawn, &GlobalTransform)>,
+    bsps: Res<Assets<Bsp>>,
     assets: Res<BlobShadowAssets>,
     mut materials: ResMut<Assets<BlobShadowMaterial>>,
 ) {
     let Some(vars) = shadow_vars(&client) else { return };
-    let opacity = vars.r_shadowalpha.clamp(0., 1.);
+    let mode = ShadowMode::new(&vars, &flat_lighting).unwrap_or(ShadowMode::Blob);
 
-    let needs_update =
-        materials.get(&assets.material).is_some_and(|mat| mat.params.opacity != opacity);
-    if needs_update && let Some(mut mat) = materials.get_mut(&assets.material) {
-        mat.params.opacity = opacity;
+    // Shadows are in Quake space under the worldspawn, which scales it into world space. Without
+    // a light grid, shadows are blobs, which don't use the offset.
+    let gradient_offset = conn
+        .as_ref()
+        .and_then(|conn| conn.client_state.as_ref())
+        .and_then(|state| worldspawns.get(state.worldspawn).ok())
+        .and_then(|(worldspawn, global)| {
+            let step = light_grid_step(&bsps.get(&worldspawn.bsp)?.data.bspx)?;
+            Some(step.truncate() * global.affine().matrix3.x_axis.length())
+        })
+        .unwrap_or(Vec2::ZERO);
+
+    let Some(current) = materials.get(&assets.material).map(|mat| mat.params) else { return };
+    let params = BlobShadowParams {
+        opacity: vars.r_shadowalpha.clamp(0., 1.),
+        mode: mode.shader_value(),
+        spread: mode.spread(),
+        gradient_offset,
+        ..current
+    };
+    if params != current
+        && let Some(mut mat) = materials.get_mut(&assets.material)
+    {
+        mat.params = params;
     }
 }
 
@@ -219,17 +313,36 @@ fn spawn_blob_shadows(
             ChildOf(worldspawn),
             Mesh3d(assets.mesh.clone()),
             MeshMaterial3d(assets.material.clone()),
+            MeshTag::new(0),
             Transform::default(),
             Visibility::Hidden,
         ));
     }
 }
 
+/// A model's shadow box, in Quake space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShadowBox {
+    transform: Transform,
+    /// The model's half-height, in the box's local units (the box is 1 unit tall). With the box's
+    /// half-width (`0.5 / spread` in local units), this gives the ellipsoid of
+    /// [`ShadowMode::Ellipsoid`], which sits on the model's feet.
+    half_height: f32,
+}
+
+impl ShadowBox {
+    /// The [`MeshTag`] that passes [`Self::half_height`] to the shader.
+    fn mesh_tag(&self) -> MeshTag {
+        MeshTag::new(self.half_height.to_bits())
+    }
+}
+
 /// Where a model's shadow box goes, in Quake space.
 ///
 /// `quake_from_model` maps the model's mesh space (its root entity's local space) to Quake space,
-/// and `min`/`max` are the bounds of its current frame in mesh space.
-fn shadow_transform(quake_from_model: Affine3A, min: Vec3, max: Vec3) -> Transform {
+/// and `min`/`max` are the bounds of its current frame in mesh space. The box's half-width is
+/// `spread` times the shadow's radius.
+fn shadow_box(quake_from_model: Affine3A, min: Vec3, max: Vec3, spread: f32) -> ShadowBox {
     let corners = [
         Vec3::new(min.x, min.y, min.z),
         Vec3::new(max.x, min.y, min.z),
@@ -240,10 +353,9 @@ fn shadow_transform(quake_from_model: Affine3A, min: Vec3, max: Vec3) -> Transfo
         Vec3::new(min.x, max.y, max.z),
         Vec3::new(max.x, max.y, max.z),
     ];
-    let feet = corners
-        .iter()
-        .map(|&corner| quake_from_model.transform_point3(corner).z)
-        .fold(f32::INFINITY, f32::min);
+    let heights = corners.map(|corner| quake_from_model.transform_point3(corner).z);
+    let feet = heights.iter().copied().fold(f32::INFINITY, f32::min);
+    let top = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let centre = quake_from_model.transform_point3((min + max) / 2.);
 
     // The model's size along its own horizontal axes, so the shadow doesn't grow as it turns.
@@ -252,10 +364,14 @@ fn shadow_transform(quake_from_model: Affine3A, min: Vec3, max: Vec3) -> Transfo
     let half_y = quake_from_model.matrix3.y_axis.length() * half_extents.y;
     let radius = (half_x + half_y) / 2. * RADIUS_SCALE;
 
-    Transform {
-        translation: Vec3::new(centre.x, centre.y, feet + SHADOW_LIFT - SHADOW_HEIGHT / 2.),
-        rotation: Quat::IDENTITY,
-        scale: Vec3::new(radius * 2., radius * 2., SHADOW_HEIGHT),
+    let width = radius * 2. * spread;
+    ShadowBox {
+        transform: Transform {
+            translation: Vec3::new(centre.x, centre.y, feet + SHADOW_LIFT - SHADOW_HEIGHT / 2.),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::new(width, width, SHADOW_HEIGHT),
+        },
+        half_height: (top - feet) / 2. / SHADOW_HEIGHT,
     }
 }
 
@@ -263,25 +379,38 @@ fn shadow_transform(quake_from_model: Affine3A, min: Vec3, max: Vec3) -> Transfo
 /// is under the model's position this frame, and writes the shadow's [`GlobalTransform`] itself.
 fn place_blob_shadows(
     client: Single<(&Registry, &CvarCache<ShadowVars>), With<ClientRoot>>,
+    flat_lighting: Res<MdlFlatLighting>,
     mdls: Res<Assets<Mdl>>,
     models: Query<(&GlobalTransform, &CalculatedMdlSettings, &InheritedVisibility)>,
     parents: Query<&GlobalTransform, Without<BlobShadowOf>>,
     mut shadows: Query<
-        (&BlobShadowOf, &ChildOf, &mut Transform, &mut GlobalTransform, &mut Visibility),
+        (
+            &BlobShadowOf,
+            &ChildOf,
+            &mut Transform,
+            &mut GlobalTransform,
+            &mut MeshTag,
+            &mut Visibility,
+        ),
         Without<CalculatedMdlSettings>,
     >,
 ) {
-    let enabled = shadow_vars(&client).is_some_and(|vars| vars.r_shadows != 0.);
+    let mode = shadow_vars(&client).and_then(|vars| ShadowMode::new(&vars, &flat_lighting));
 
-    for (BlobShadowOf(model), ChildOf(parent), mut transform, mut global, mut visibility) in
-        &mut shadows
+    for (
+        BlobShadowOf(model),
+        ChildOf(parent),
+        mut transform,
+        mut global,
+        mut tag,
+        mut visibility,
+    ) in &mut shadows
     {
         // Disabled models (and their shadows' parents) aren't matched, so their shadows hide.
-        let placed = enabled
-            .then(|| models.get(*model).ok().zip(parents.get(*parent).ok()))
-            .flatten()
-            .filter(|((_, _, model_visibility), _)| model_visibility.get())
-            .and_then(|((model_global, settings, _), parent_global)| {
+        let placed = mode
+            .and_then(|mode| Some((mode, models.get(*model).ok()?, parents.get(*parent).ok()?)))
+            .filter(|(_, (_, _, model_visibility), _)| model_visibility.get())
+            .and_then(|(mode, (model_global, settings, _), parent_global)| {
                 let mdl = mdls.get(settings.mdl())?;
                 let (min, max) = mdl
                     .frames()
@@ -290,13 +419,14 @@ fn place_blob_shadows(
                     .or_else(|| mdl.bounds())?;
 
                 let quake_from_model = parent_global.affine().inverse() * model_global.affine();
-                let local = shadow_transform(quake_from_model, min, max);
-                Some((local, parent_global.mul_transform(local)))
+                let shadow = shadow_box(quake_from_model, min, max, mode.spread());
+                Some((shadow, parent_global.mul_transform(shadow.transform)))
             });
 
-        let new_visibility = if let Some((local, new_global)) = placed {
-            transform.set_if_neq(local);
+        let new_visibility = if let Some((shadow, new_global)) = placed {
+            transform.set_if_neq(shadow.transform);
             global.set_if_neq(new_global);
+            tag.set_if_neq(shadow.mesh_tag());
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -309,14 +439,16 @@ fn place_blob_shadows(
 mod tests {
     use super::*;
 
+    /// A 32x32x56 model standing with its origin 24 units above its feet, like a Quake monster.
+    const MONSTER_MIN: Vec3 = Vec3::new(-16., -16., -24.);
+    const MONSTER_MAX: Vec3 = Vec3::new(16., 16., 32.);
+
     #[test]
     fn shadow_is_under_the_feet() {
-        // A 32x32x56 model standing with its origin 24 units above its feet, like a Quake monster.
-        let min = Vec3::new(-16., -16., -24.);
-        let max = Vec3::new(16., 16., 32.);
         let at = Vec3::new(100., 200., 300.);
 
-        let shadow = shadow_transform(Affine3A::from_translation(at), min, max);
+        let shadow =
+            shadow_box(Affine3A::from_translation(at), MONSTER_MIN, MONSTER_MAX, 1.).transform;
 
         let top = shadow.translation.z + shadow.scale.z / 2.;
         let bottom = shadow.translation.z - shadow.scale.z / 2.;
@@ -332,10 +464,11 @@ mod tests {
         let min = Vec3::new(-10., -20., 0.);
         let max = Vec3::new(10., 20., 50.);
 
-        let facing = shadow_transform(Affine3A::IDENTITY, min, max);
-        let turned = shadow_transform(Affine3A::from_rotation_z(1.), min, max);
+        let facing = shadow_box(Affine3A::IDENTITY, min, max, 1.);
+        let turned = shadow_box(Affine3A::from_rotation_z(1.), min, max, 1.);
 
-        assert!((facing.scale - turned.scale).abs().max_element() < 1e-4);
+        assert!((facing.transform.scale - turned.transform.scale).abs().max_element() < 1e-4);
+        assert!((facing.half_height - turned.half_height).abs() < 1e-4);
     }
 
     #[test]
@@ -349,12 +482,43 @@ mod tests {
         let min = Vec3::ZERO;
         let max = Vec3::splat(128.);
 
-        let shadow = shadow_transform(quake_from_model, min, max);
+        let shadow = shadow_box(quake_from_model, min, max, 1.);
 
         // The model spans -32..32 in X and Y, and -24..8 in Z.
-        let top = shadow.translation.z + shadow.scale.z / 2.;
+        let top = shadow.transform.translation.z + shadow.transform.scale.z / 2.;
         assert_eq!(top, -24. + SHADOW_LIFT);
-        assert_eq!(shadow.translation.truncate(), Vec2::ZERO);
-        assert_eq!(shadow.scale.x, 64. * RADIUS_SCALE);
+        assert_eq!(shadow.transform.translation.truncate(), Vec2::ZERO);
+        assert_eq!(shadow.transform.scale.x, 64. * RADIUS_SCALE);
+        assert_eq!(shadow.half_height, 16. / SHADOW_HEIGHT);
+    }
+
+    #[test]
+    fn spread_widens_the_box_but_not_the_ellipsoid() {
+        let narrow = shadow_box(Affine3A::IDENTITY, MONSTER_MIN, MONSTER_MAX, 1.);
+        let wide = shadow_box(Affine3A::IDENTITY, MONSTER_MIN, MONSTER_MAX, 4.);
+
+        assert_eq!(wide.transform.scale.x, narrow.transform.scale.x * 4.);
+        assert_eq!(wide.transform.scale.z, narrow.transform.scale.z);
+        assert_eq!(wide.half_height, narrow.half_height);
+        // The model is 56 units tall.
+        assert_eq!(narrow.half_height, 28. / SHADOW_HEIGHT);
+    }
+
+    #[test]
+    fn mesh_tag_round_trips_the_half_height() {
+        let shadow = shadow_box(Affine3A::IDENTITY, MONSTER_MIN, MONSTER_MAX, 4.);
+        assert_eq!(f32::from_bits(shadow.mesh_tag().value), shadow.half_height);
+    }
+
+    #[test]
+    fn ellipsoid_shadows_fall_back_to_blobs_without_light_grids() {
+        let vars = |r_shadows| ShadowVars { r_shadows, r_shadowalpha: 0.35 };
+        let grid = MdlFlatLighting { enabled: false };
+        let flat = MdlFlatLighting { enabled: true };
+
+        assert_eq!(ShadowMode::new(&vars(0.), &grid), None);
+        assert_eq!(ShadowMode::new(&vars(1.), &grid), Some(ShadowMode::Blob));
+        assert_eq!(ShadowMode::new(&vars(2.), &grid), Some(ShadowMode::Ellipsoid));
+        assert_eq!(ShadowMode::new(&vars(2.), &flat), Some(ShadowMode::Blob));
     }
 }

@@ -143,8 +143,9 @@ pub fn register_cvars(client: &mut EntityWorldMut) {
     );
     client.cvar(
         "r_shadows",
-        Cvar::new("1").archive(),
-        "the kind of shadows models cast (0: none, 1: soft blobs under their feet)",
+        Cvar::new("2").archive(),
+        "the kind of shadows models cast (0: none, 1: soft blobs under their feet, 2: soft \
+         shadows cast away from the light, or blobs on maps without a light grid)",
     );
     client.cvar(
         "r_shadowalpha",
