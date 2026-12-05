@@ -86,7 +86,7 @@ use bevy_mod_commands::{
 };
 use input::InputFocus;
 use menu::Menu;
-use seismon_bsp::BspLoaderPlugins;
+use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};
 use seismon_utils::{QAngles, QString};
 use serde::Deserialize;
 use snafu::Snafu;
@@ -293,6 +293,15 @@ pub fn default_overlay_camera() -> impl Bundle {
     )
 }
 
+fn bsp_loader_config() -> BspLoaderConfig {
+    let config = sky::configure_sky(Default::default());
+    // Irradiance volumes are baked from the same light as the lightmaps, so they need the same
+    // scale for models to match the walls around them.
+    let default_irradiance_volume_intensity =
+        config.lightmap_exposure.unwrap_or_else(|| StandardMaterial::default().lightmap_exposure);
+    BspLoaderConfig { default_irradiance_volume_intensity, ..config }
+}
+
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash, Reflect)]
 enum ClientGameState {
     #[default]
@@ -486,7 +495,10 @@ where
             .add_plugins(InventoryPlugin::default())
             .add_plugins(particles::ParticlesPlugin)
             .add_plugins(temp_entity::TempEntityPlugin)
-            .add_plugins(BspLoaderPlugins(sky::configure_sky(Default::default())))
+            .add_plugins(BspLoaderPlugins(bsp_loader_config()))
+            // Quake has no ambient light: unlit areas are dark, and models are lit by the map's
+            // irradiance volume.
+            .insert_resource(GlobalAmbientLight::NONE)
             .add_plugins(sky::SkyPlugin)
             .add_plugins(model_instance::ModelInstancePlugin)
             .add_plugins(fog::FogPlugin)

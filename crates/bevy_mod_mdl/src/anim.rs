@@ -232,7 +232,6 @@ mod tests {
                 radius: 0.,
                 frames: vec![],
                 transform: Transform::default(),
-                lightmap: Handle::default(),
                 textures: vec![],
                 materials: vec![],
                 frame_anims: vec![

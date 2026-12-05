@@ -20,7 +20,7 @@ use bevy_materialize::{
     animation::{MaterialAnimations, NextAnimation},
     prelude::{GenericMaterial, GenericMaterial3d},
 };
-use bevy_math::{Rect, UVec2, Vec3};
+use bevy_math::{UVec2, Vec3};
 use bevy_mesh::{Mesh, Mesh3d, MeshTag};
 use bevy_open_vat::{
     asset::RemapInfo,
@@ -28,7 +28,7 @@ use bevy_open_vat::{
     material::{OpenVatExtension, VatStandardMaterial},
     plugin::OpenVatPlugin,
 };
-use bevy_pbr::{ExtendedMaterial, Lightmap, StandardMaterial};
+use bevy_pbr::{ExtendedMaterial, StandardMaterial};
 use bevy_reflect::Reflect;
 use bevy_render::{
     render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -217,7 +217,6 @@ pub struct Mdl {
     radius: f32,
     frames: Vec<MdlFrameInfo>,
     transform: Transform,
-    lightmap: Handle<Image>,
     textures: Vec<Handle<GenericMaterial>>,
     /// Every VAT material of the model (all skins and skin animation frames), so that they can
     /// be switched to the blend shader together.
@@ -293,15 +292,6 @@ async fn load_mdl(
     settings: &MdlLoaderSettings,
     load_context: &mut bevy_asset::LoadContext<'_>,
 ) -> Result<Mdl, MdlFileError> {
-    /// This seems to make the models the expected colour, while also preventing issues
-    /// with `unlit: true` (particularly, exposure-independence). The lightmap exposure
-    /// is taken from `bevy_trenchbroom`, since the exposure should match. It's unclear
-    /// why `2` seems to be the value that looks the best on the models.
-    ///
-    /// > TODO: Revisit this and figure out how to calculate the best lightmap brightness
-    const MDL_LIGHTMAP_COLOR: [u8; 4] = [2, 2, 2, 255];
-    const TRENCHBROOM_LIGHTMAP_EXPOSURE: f32 = 10_000.;
-
     let raw = crate::read::load(reader).await.into_result()?;
 
     let vat = vat::build_vat(
@@ -324,10 +314,12 @@ async fn load_mdl(
                             label: String,
                             indices: &[u8]|
      -> Handle<VatStandardMaterial> {
-        let img = load_context.add_labeled_asset(
-            format!("img{label}"),
-            palette_image(indices, raw.texture_width(), raw.texture_height(), palette, None),
-        );
+        let mut img =
+            palette_image(indices, raw.texture_width(), raw.texture_height(), palette, None);
+        // Skins are lit, so they have to be in the same colour space as the BSP textures
+        // for models to match the world around them.
+        img.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+        let img = load_context.add_labeled_asset(format!("img{label}"), img);
         let instance = load_context.add_labeled_asset(
             format!("instances{label}"),
             ShaderBuffer::from(vec![VatInstanceData::default()]),
@@ -341,7 +333,6 @@ async fn load_mdl(
             ExtendedMaterial {
                 base: StandardMaterial {
                     perceptual_roughness: 1.,
-                    lightmap_exposure: TRENCHBROOM_LIGHTMAP_EXPOSURE,
                     ..StandardMaterial::from(img)
                 },
                 extension: OpenVatExtension {
@@ -497,18 +488,6 @@ async fn load_mdl(
         .collect();
 
     Ok(Mdl {
-        // TODO: This should be shared between models, but it's such a small texture that it's
-        // unlikely to be a problem.
-        lightmap: load_context.add_labeled_asset(
-            "lightmap".to_string(),
-            Image::new(
-                Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-                TextureDimension::D2,
-                MDL_LIGHTMAP_COLOR.into(),
-                TextureFormat::Rgba8Unorm,
-                RenderAssetUsages::RENDER_WORLD,
-            ),
-        ),
         transform: raw.transform(),
         radius: raw.radius(),
         frames: frame_info,
@@ -562,7 +541,6 @@ async fn load_mdl_as_scene(
 
     let mut world = World::new();
 
-    let lightmap = mdl.lightmap.clone();
     let flags = mdl.flags.clone();
 
     let mdl = load_context.add_labeled_asset("mdldata".to_owned(), mdl);
@@ -571,11 +549,6 @@ async fn load_mdl_as_scene(
         .spawn((
             transform,
             CalculatedMdlSettings { frame: 0, skin: 0, mdl, cur_animation: 0, cur_skin: 0 },
-            Lightmap {
-                image: lightmap,
-                uv_rect: Rect::new(0., 0., 1., 1.),
-                bicubic_sampling: false,
-            },
             MdlAnimPlayer::new(0),
             texture,
             mesh,
