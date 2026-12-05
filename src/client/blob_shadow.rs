@@ -9,12 +9,14 @@
 //! - [`ShadowMode::Blob`]: a soft circle straight down, like Half-Life's. This is the fallback
 //!   when models aren't lit by a light grid ([`MdlFlatLighting`]).
 //!
-//! Models that are mostly fullbright (flames, torches) are light sources rather than lit objects,
-//! so they don't cast shadows.
+//! MDLs and brush models from their own BSP files ([`ItemBrushModel`]s, like ammo boxes) cast
+//! shadows. Models that are mostly fullbright (flames, torches) are light sources rather than lit
+//! objects, so they don't.
 
 use bevy::{
     asset::{AssetPath, embedded_asset, embedded_path},
-    camera::visibility::VisibilitySystems,
+    camera::{primitives::Aabb, visibility::VisibilitySystems},
+    ecs::system::SystemParam,
     math::Affine3A,
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin},
@@ -31,10 +33,11 @@ use bevy_mod_mdl::{CalculatedMdlSettings, Mdl, MdlFlatLighting};
 use serde::Deserialize;
 
 use qbsp::data::bspx::BspxData;
-use seismon_bsp::bsp::Bsp;
+use seismon_bsp::{bsp::Bsp, geometry::BrushGeometry};
 
 use super::{
     ClientRoot, Connection,
+    brush_model_lighting::ItemBrushModel,
     state::{ViewModel, Worldspawn},
 };
 
@@ -286,6 +289,10 @@ fn spawn_blob_shadows(
     assets: Res<BlobShadowAssets>,
     mdls: Res<Assets<Mdl>>,
     models: Query<(Entity, &CalculatedMdlSettings), (Without<BlobShadows>, Without<NoBlobShadow>)>,
+    brush_models: Query<
+        Entity,
+        (With<ItemBrushModel>, Without<BlobShadows>, Without<NoBlobShadow>),
+    >,
     ancestors: Query<&ChildOf>,
     view_models: Query<(), With<ViewModel>>,
 ) {
@@ -294,6 +301,25 @@ fn spawn_blob_shadows(
     else {
         return;
     };
+
+    // The shadow is placed in Quake space by `place_blob_shadows`, so it lives under the
+    // worldspawn rather than under the model (which may be rotated and scaled).
+    let spawn_shadow = |commands: &mut Commands, model| {
+        commands.spawn((
+            Name::new("Blob Shadow"),
+            BlobShadowOf(model),
+            ChildOf(worldspawn),
+            Mesh3d(assets.mesh.clone()),
+            MeshMaterial3d(assets.material.clone()),
+            MeshTag::new(0),
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+    };
+
+    for model in &brush_models {
+        spawn_shadow(&mut commands, model);
+    }
 
     for (model, settings) in &models {
         let Some(mdl) = mdls.get(settings.mdl()) else { continue };
@@ -305,18 +331,80 @@ fn spawn_blob_shadows(
             continue;
         }
 
-        // The shadow is placed in Quake space by `place_blob_shadows`, so it lives under the
-        // worldspawn rather than under the model (which may be rotated and scaled).
-        commands.spawn((
-            Name::new("Blob Shadow"),
-            BlobShadowOf(model),
-            ChildOf(worldspawn),
-            Mesh3d(assets.mesh.clone()),
-            MeshMaterial3d(assets.material.clone()),
-            MeshTag::new(0),
-            Transform::default(),
-            Visibility::Hidden,
-        ));
+        spawn_shadow(&mut commands, model);
+    }
+}
+
+/// The models that cast shadows, and their bounds.
+#[derive(SystemParam)]
+struct ShadowCasters<'w, 's> {
+    mdls: Res<'w, Assets<Mdl>>,
+    models: Query<
+        'w,
+        's,
+        (&'static GlobalTransform, &'static CalculatedMdlSettings, &'static InheritedVisibility),
+    >,
+    brush_models: Query<
+        'w,
+        's,
+        (&'static GlobalTransform, &'static InheritedVisibility),
+        (With<ItemBrushModel>, Without<BlobShadowOf>),
+    >,
+    children: Query<'w, 's, &'static Children>,
+    brush_meshes: Query<
+        'w,
+        's,
+        (&'static Aabb, &'static GlobalTransform),
+        (With<BrushGeometry>, Without<BlobShadowOf>),
+    >,
+}
+
+impl ShadowCasters<'_, '_> {
+    /// The model's global transform, and the bounds of what it currently shows in its local
+    /// space, if it's visible.
+    fn get(&self, model: Entity) -> Option<(Affine3A, Vec3, Vec3)> {
+        if let Ok((global, settings, visibility)) = self.models.get(model) {
+            if !visibility.get() {
+                return None;
+            }
+            let mdl = self.mdls.get(settings.mdl())?;
+            let (min, max) = mdl
+                .frames()
+                .get(settings.frame() as usize)
+                .map(|frame| (frame.min, frame.max))
+                .or_else(|| mdl.bounds())?;
+            return Some((global.affine(), min, max));
+        }
+
+        // An item's meshes are in its model's scene, under the item's entity.
+        let (global, visibility) = self.brush_models.get(model).ok()?;
+        if !visibility.get() {
+            return None;
+        }
+        let model_from_world = global.affine().inverse();
+        let (min, max) = self
+            .children
+            .iter_descendants(model)
+            .filter_map(|descendant| self.brush_meshes.get(descendant).ok())
+            .flat_map(|(aabb, mesh_global)| {
+                let model_from_mesh = model_from_world * mesh_global.affine();
+                let (min, max) = (Vec3::from(aabb.min()), Vec3::from(aabb.max()));
+                [
+                    Vec3::new(min.x, min.y, min.z),
+                    Vec3::new(max.x, min.y, min.z),
+                    Vec3::new(min.x, max.y, min.z),
+                    Vec3::new(max.x, max.y, min.z),
+                    Vec3::new(min.x, min.y, max.z),
+                    Vec3::new(max.x, min.y, max.z),
+                    Vec3::new(min.x, max.y, max.z),
+                    Vec3::new(max.x, max.y, max.z),
+                ]
+                .map(|corner| model_from_mesh.transform_point3(corner))
+            })
+            .fold(None, |bounds: Option<(Vec3, Vec3)>, point| {
+                Some(bounds.map_or((point, point), |(min, max)| (min.min(point), max.max(point))))
+            })?;
+        Some((global.affine(), min, max))
     }
 }
 
@@ -380,8 +468,7 @@ fn shadow_box(quake_from_model: Affine3A, min: Vec3, max: Vec3, spread: f32) -> 
 fn place_blob_shadows(
     client: Single<(&Registry, &CvarCache<ShadowVars>), With<ClientRoot>>,
     flat_lighting: Res<MdlFlatLighting>,
-    mdls: Res<Assets<Mdl>>,
-    models: Query<(&GlobalTransform, &CalculatedMdlSettings, &InheritedVisibility)>,
+    casters: ShadowCasters,
     parents: Query<&GlobalTransform, Without<BlobShadowOf>>,
     mut shadows: Query<
         (
@@ -392,7 +479,7 @@ fn place_blob_shadows(
             &mut MeshTag,
             &mut Visibility,
         ),
-        Without<CalculatedMdlSettings>,
+        (Without<CalculatedMdlSettings>, Without<ItemBrushModel>),
     >,
 ) {
     let mode = shadow_vars(&client).and_then(|vars| ShadowMode::new(&vars, &flat_lighting));
@@ -408,19 +495,11 @@ fn place_blob_shadows(
     {
         // Disabled models (and their shadows' parents) aren't matched, so their shadows hide.
         let placed = mode
-            .and_then(|mode| Some((mode, models.get(*model).ok()?, parents.get(*parent).ok()?)))
-            .filter(|(_, (_, _, model_visibility), _)| model_visibility.get())
-            .and_then(|(mode, (model_global, settings, _), parent_global)| {
-                let mdl = mdls.get(settings.mdl())?;
-                let (min, max) = mdl
-                    .frames()
-                    .get(settings.frame() as usize)
-                    .map(|frame| (frame.min, frame.max))
-                    .or_else(|| mdl.bounds())?;
-
-                let quake_from_model = parent_global.affine().inverse() * model_global.affine();
+            .and_then(|mode| Some((mode, casters.get(*model)?, parents.get(*parent).ok()?)))
+            .map(|(mode, (model_global, min, max), parent_global)| {
+                let quake_from_model = parent_global.affine().inverse() * model_global;
                 let shadow = shadow_box(quake_from_model, min, max, mode.spread());
-                Some((shadow, parent_global.mul_transform(shadow.transform)))
+                (shadow, parent_global.mul_transform(shadow.transform))
             });
 
         let new_visibility = if let Some((shadow, new_global)) = placed {

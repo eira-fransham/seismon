@@ -1,5 +1,6 @@
 mod alt_texture;
 mod blob_shadow;
+mod brush_model_lighting;
 pub mod commands;
 pub mod console;
 // TODO: Put this behind a feature flag
@@ -315,7 +316,11 @@ struct LightGridVars {
 /// `r_lightgrids` is off, as they would otherwise be unlit.
 fn update_model_flat_lighting(
     client: Single<(&bevy_mod_commands::Registry, &CvarCache<LightGridVars>), With<ClientRoot>>,
-    volumes: Query<(), With<bevy::light::IrradianceVolume>>,
+    // Items' own light grids only light the item, not the map.
+    volumes: Query<
+        (),
+        (With<bevy::light::IrradianceVolume>, Without<brush_model_lighting::ItemLightProbe>),
+    >,
     mut flat: ResMut<bevy_mod_mdl::MdlFlatLighting>,
 ) {
     let (registry, vars) = *client;
@@ -532,6 +537,7 @@ where
             .add_plugins(sky::SkyPlugin)
             .add_plugins(model_instance::ModelInstancePlugin)
             .add_plugins(blob_shadow::BlobShadowPlugin)
+            .add_plugins(brush_model_lighting::BrushModelLightingPlugin)
             .add_plugins(fog::FogPlugin)
             .add_plugins(skybox::SkyboxPlugin)
             .add_plugins(BillboardPlugin);
