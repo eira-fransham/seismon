@@ -3,7 +3,7 @@ use std::iter;
 
 use crate::{
     client::{
-        ClientError, Connection, InvalidConnectResponseSnafu, OVERLAY_RENDER_LAYER,
+        ClientError, Connection, InvalidConnectResponseSnafu, OVERLAY_RENDER_LAYER, WorldCameraFilter,
         hud::HudIntermission,
         interpolation::{Next, NoInterpolation},
         inventory::{Armor, CurrentAmmo, Health},
@@ -32,7 +32,7 @@ use bevy::{
         world::EntityWorldMut,
     },
     log::*,
-    math::{EulerRot, Quat, Vec3},
+    math::{Mat3, Quat, Vec3},
     reflect::Reflect,
     transform::components::Transform,
     utils::default,
@@ -431,6 +431,7 @@ impl ClientState {
             With<ViewModel>,
         >,
         mut view_effects: Query<&mut ViewEffects>,
+        world_cameras: Query<(), WorldCameraFilter>,
         sent_inventory: Query<&SentInventory>,
         intermission: Res<HudIntermission>,
         mut commands: Commands<'_, '_>,
@@ -535,24 +536,35 @@ impl ClientState {
 
             write_if_neq!(*visibility, viewmodel_visibility);
             write_if_neq!(existing_settings.frame, player_data.weapon_frame.unwrap_or_default());
-        } else if let Some(model) = weapon_model {
+        } else if let Some(model) = weapon_model
+            && let Some(world_camera) = view_entities
+                .get(ent)
+                .ok()
+                .and_then(|view_entities| view_entities.iter().find(|e| world_cameras.contains(*e)))
+        {
+            // The viewmodel is drawn by the overlay camera, which is a child of the world camera,
+            // so it's placed relative to the world camera: 12 units in front of the eye, facing
+            // the way the camera looks. It's in the world (rather than in a separate space for the
+            // overlay) so that it's lit by the irradiance volume where the player is.
+            let facing_view = Quat::from_mat3(&Mat3::from_cols(
+                // Model forward (+X) is camera forward (-Z).
+                Vec3::NEG_Z,
+                // Model left (+Y) is camera left (-X).
+                Vec3::NEG_X,
+                // Model up (+Z) is camera up (+Y).
+                Vec3::Y,
+            ));
             commands
                 .spawn((
                     Name::new("Viewmodel"),
                     ViewModel,
                     viewmodel_visibility,
                     WorldAssetRoot(model),
-                    Transform::from_translation(Vec3::new(0., -12., 0.)).with_rotation(
-                        Quat::from_euler(
-                            EulerRot::XYZ,
-                            0.,
-                            -std::f32::consts::FRAC_PI_2,
-                            -std::f32::consts::FRAC_PI_2,
-                        ),
-                    ),
+                    Transform::from_translation(Vec3::NEG_Z * 12.).with_rotation(facing_view),
                     MdlSettings { frame: player_data.weapon_frame.unwrap_or_default(), skin: 0 },
                     RenderLayers::layer(OVERLAY_RENDER_LAYER),
                     ViewFor(ent),
+                    ChildOf(world_camera),
                 ))
                 .queue(capture_view_base);
         }

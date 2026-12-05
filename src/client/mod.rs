@@ -373,6 +373,7 @@ where
             // TODO: Extract to HUD plugin
             .add_observer(observers::apply_render_layers_to_children)
             .add_observer(observers::disable_late_instances)
+            .add_observer(observers::light_probes_on_overlay)
             .add_systems(Startup, self::loading_screen::init_loading_screen)
             .add_systems(
                 Last,
@@ -1056,10 +1057,12 @@ mod observers {
         ecs::{
             entity_disabling::Disabled,
             hierarchy::Children,
+            lifecycle::Add,
             observer::On,
             query::{With, Without},
             system::{Commands, Query},
         },
+        light::LightProbe,
         transform::components::Transform,
         world_serialization::WorldInstanceReady,
     };
@@ -1080,6 +1083,20 @@ mod observers {
                 commands.entity(entity).insert(render_layers.clone());
             }
         });
+    }
+
+    /// Puts light probes (e.g. the map's irradiance volume) on the overlay layer as well as the
+    /// world's, so that the viewmodel is lit by them.
+    pub fn light_probes_on_overlay(
+        add: On<Add<LightProbe>>,
+        mut commands: Commands,
+        layers: Query<(), With<RenderLayers>>,
+    ) {
+        if !layers.contains(add.entity) {
+            commands
+                .entity(add.entity)
+                .insert(RenderLayers::from_layers(&[0, super::OVERLAY_RENDER_LAYER]));
+        }
     }
 
     /// Disables a scene that only became ready after its entity was disabled, which only disabled

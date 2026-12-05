@@ -154,8 +154,6 @@ impl ServerMsgCtx<'_, '_> {
         view_entity.insert(Visibility::Hidden).insert_if_new(view::ViewEffects::default());
 
         let view_entity = view_entity.id();
-        let worldspawn = state.worldspawn;
-
         let world_template = self
             .settings
             .camera_templates
@@ -167,12 +165,13 @@ impl ServerMsgCtx<'_, '_> {
             return;
         };
 
-        world_camera_entity
+        let world_camera = world_camera_entity
             .clone_and_spawn_with_opt_out(|builder| {
                 builder.deny::<Template>();
             })
             .insert((ViewFor(view_entity), ChildOf(view_entity)))
-            .queue(view::capture_view_base);
+            .queue(view::capture_view_base)
+            .id();
 
         // Renders the same view as the world camera for screenshots.
         let screenshot_camera = world_camera_entity
@@ -195,11 +194,13 @@ impl ServerMsgCtx<'_, '_> {
             return;
         };
 
+        // The overlay cameras follow their world cameras through the world, so the viewmodel (a
+        // child of the world camera) is lit by the irradiance volume where the player is.
         overlay_camera_entity
             .clone_and_spawn_with_opt_out(|builder| {
                 builder.deny::<Template>();
             })
-            .insert((ViewFor(view_entity), ChildOf(worldspawn)));
+            .insert((ViewFor(view_entity), ChildOf(world_camera)));
 
         // Draws over the screenshot camera's image.
         overlay_camera_entity
@@ -208,7 +209,7 @@ impl ServerMsgCtx<'_, '_> {
             })
             .insert((
                 ViewFor(view_entity),
-                ChildOf(worldspawn),
+                ChildOf(screenshot_camera),
                 screenshot::ScreenshotOverlayOf(screenshot_camera),
             ))
             .queue(screenshot::make_screenshot_overlay_camera);
