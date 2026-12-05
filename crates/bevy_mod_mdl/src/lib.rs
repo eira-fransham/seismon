@@ -1,9 +1,9 @@
-use bevy_app::{Plugin, PostUpdate};
+use bevy_app::{Plugin, PostUpdate, Update};
 use bevy_asset::{
     Asset, AssetApp, AssetEvent, AssetId, AssetLoader, Assets, Handle, RenderAssetUsages,
 };
 use bevy_ecs::{
-    change_detection::{DetectChanges as _, Mut},
+    change_detection::{DetectChanges as _, DetectChangesMut as _, Mut},
     component::Component,
     entity::Entity,
     hierarchy::{ChildOf, Children},
@@ -97,7 +97,8 @@ impl Plugin for MdlPlugin {
                     // Clip changes must be written to the instance buffers this frame.
                     .before(bevy_open_vat::system::update_instance_data),
             )
-            .add_systems(PostUpdate, apply_flat_lighting);
+            // In `Update` so that the meshes are re-specialized in this frame's `PostUpdate`.
+            .add_systems(Update, apply_flat_lighting);
     }
 
     fn finish(&self, app: &mut bevy_app::App) {
@@ -142,11 +143,15 @@ fn apply_flat_lighting(
     mut commands: Commands,
     flat: Res<MdlFlatLighting>,
     lightmap: Res<MdlFlatLightmap>,
-    unlit: Query<Entity, (With<CalculatedMdlSettings>, Without<Lightmap>)>,
-    lit: Query<Entity, (With<CalculatedMdlSettings>, With<Lightmap>)>,
+    mut unlit: Query<(Entity, &mut Mesh3d), (With<CalculatedMdlSettings>, Without<Lightmap>)>,
+    mut lit: Query<(Entity, &mut Mesh3d), (With<CalculatedMdlSettings>, With<Lightmap>)>,
 ) {
+    // Whether a mesh is lightmapped is part of its pipeline, but Bevy only re-specializes meshes
+    // whose mesh or material changed. Without this, the mesh would be drawn with a lightmapped
+    // bind group and a non-lightmapped pipeline (or vice versa), which is a wgpu validation error.
     if flat.enabled {
-        for entity in &unlit {
+        for (entity, mut mesh) in &mut unlit {
+            mesh.set_changed();
             commands.entity(entity).insert(Lightmap {
                 image: lightmap.0.clone(),
                 uv_rect: Rect::new(0., 0., 1., 1.),
@@ -154,7 +159,8 @@ fn apply_flat_lighting(
             });
         }
     } else {
-        for entity in &lit {
+        for (entity, mut mesh) in &mut lit {
+            mesh.set_changed();
             commands.entity(entity).remove::<Lightmap>();
         }
     }
