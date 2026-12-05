@@ -1,4 +1,5 @@
 mod alt_texture;
+mod blob_shadow;
 pub mod commands;
 pub mod console;
 // TODO: Put this behind a feature flag
@@ -246,6 +247,8 @@ pub fn default_world_camera() -> impl Bundle {
     (
         Name::new("World Camera"),
         Camera3d::default(),
+        // Needed by blob shadows, which darken the surfaces found in the depth prepass.
+        bevy::core_pipeline::prepass::DepthPrepass,
         Projection::Perspective(PerspectiveProjection { fov: 90_f32.to_radians(), ..default() }),
         Transform::from_translation(Vec3::new(0.0, 0.0, 22.0)).with_rotation(Quat::from_euler(
             EulerRot::XYZ,
@@ -300,6 +303,31 @@ fn bsp_loader_config() -> BspLoaderConfig {
     let default_irradiance_volume_intensity =
         config.lightmap_exposure.unwrap_or_else(|| StandardMaterial::default().lightmap_exposure);
     BspLoaderConfig { default_irradiance_volume_intensity, ..config }
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+struct LightGridVars {
+    /// Whether models are lit by the map's light grid, if it has one (0: off, 1: on).
+    r_lightgrids: f32,
+}
+
+/// Lights models with flat light when the map has no light grid (irradiance volume), or when
+/// `r_lightgrids` is off, as they would otherwise be unlit.
+fn update_model_flat_lighting(
+    client: Single<(&bevy_mod_commands::Registry, &CvarCache<LightGridVars>), With<ClientRoot>>,
+    volumes: Query<(), With<bevy::light::IrradianceVolume>>,
+    mut flat: ResMut<bevy_mod_mdl::MdlFlatLighting>,
+) {
+    let (registry, vars) = *client;
+    let use_light_grids = match vars.read(registry) {
+        Ok(vars) => vars.r_lightgrids != 0.,
+        Err(e) => {
+            error!("Could not read light grid cvars: {e}");
+            true
+        }
+    };
+
+    flat.set_if_neq(bevy_mod_mdl::MdlFlatLighting { enabled: !use_light_grids || volumes.is_empty() });
 }
 
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash, Reflect)]
@@ -498,10 +526,12 @@ where
             .add_plugins(temp_entity::TempEntityPlugin)
             .add_plugins(BspLoaderPlugins(bsp_loader_config()))
             // Quake has no ambient light: unlit areas are dark, and models are lit by the map's
-            // irradiance volume.
+            // irradiance volume, or by flat light if it has none.
             .insert_resource(GlobalAmbientLight::NONE)
+            .add_systems(Update, update_model_flat_lighting)
             .add_plugins(sky::SkyPlugin)
             .add_plugins(model_instance::ModelInstancePlugin)
+            .add_plugins(blob_shadow::BlobShadowPlugin)
             .add_plugins(fog::FogPlugin)
             .add_plugins(skybox::SkyboxPlugin)
             .add_plugins(BillboardPlugin);
@@ -514,7 +544,9 @@ where
             .cache_cvars::<ClientRoot, view::KickVars>()
             .cache_cvars::<ClientRoot, view::IdleVars>()
             .cache_cvars::<ClientRoot, ColorShiftVars>()
-            .cache_cvars::<ClientRoot, skybox::SkyVars>();
+            .cache_cvars::<ClientRoot, skybox::SkyVars>()
+            .cache_cvars::<ClientRoot, blob_shadow::ShadowVars>()
+            .cache_cvars::<ClientRoot, LightGridVars>();
 
         let mut client = app.world_mut().spawn((
             ClientRoot,
