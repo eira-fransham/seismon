@@ -74,6 +74,7 @@ impl Plugin for MdlPlugin {
             .register_type::<MdlNoLerp>()
             .init_resource::<MdlInterpolation>()
             .register_type::<MdlFlatLighting>()
+            .register_type::<MdlForceFlatLighting>()
             .init_resource::<MdlFlatLighting>()
             .register_type::<MdlFlagRocket>()
             .register_type::<MdlFlagGrenade>()
@@ -133,24 +134,38 @@ pub struct MdlFlatLighting {
     pub enabled: bool,
 }
 
+/// Always lights the model of this entity (an entity with [`MdlSettings`]) with the flat lightmap
+/// of [`MdlFlatLighting`], even when [`MdlFlatLighting`] is off.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default)]
+#[reflect(Component)]
+pub struct MdlForceFlatLighting;
+
 /// The single-texel lightmap of [`MdlFlatLighting`], shared by every model.
 #[derive(Resource)]
 struct MdlFlatLightmap(Handle<Image>);
 
-/// Adds or removes the flat lightmap on every model, following [`MdlFlatLighting`]. A lightmap
-/// takes the place of light probes, so models with one ignore them.
+/// Adds or removes the flat lightmap on every model, following [`MdlFlatLighting`] and
+/// [`MdlForceFlatLighting`]. A lightmap takes the place of light probes, so models with one ignore
+/// them.
 fn apply_flat_lighting(
     mut commands: Commands,
     flat: Res<MdlFlatLighting>,
     lightmap: Res<MdlFlatLightmap>,
-    mut unlit: Query<(Entity, &mut Mesh3d), (With<CalculatedMdlSettings>, Without<Lightmap>)>,
-    mut lit: Query<(Entity, &mut Mesh3d), (With<CalculatedMdlSettings>, With<Lightmap>)>,
+    mut unlit: Query<
+        (Entity, &mut Mesh3d, &ChildOf),
+        (With<CalculatedMdlSettings>, Without<Lightmap>),
+    >,
+    mut lit: Query<(Entity, &mut Mesh3d, &ChildOf), (With<CalculatedMdlSettings>, With<Lightmap>)>,
+    forced: Query<(), With<MdlForceFlatLighting>>,
 ) {
+    // A model's root entity is a child of the entity with its `MdlSettings`.
+    let wants_flat = |ChildOf(parent): &ChildOf| flat.enabled || forced.contains(*parent);
+
     // Whether a mesh is lightmapped is part of its pipeline, but Bevy only re-specializes meshes
     // whose mesh or material changed. Without this, the mesh would be drawn with a lightmapped
     // bind group and a non-lightmapped pipeline (or vice versa), which is a wgpu validation error.
-    if flat.enabled {
-        for (entity, mut mesh) in &mut unlit {
+    for (entity, mut mesh, child_of) in &mut unlit {
+        if wants_flat(child_of) {
             mesh.set_changed();
             commands.entity(entity).insert(Lightmap {
                 image: lightmap.0.clone(),
@@ -158,8 +173,9 @@ fn apply_flat_lighting(
                 bicubic_sampling: false,
             });
         }
-    } else {
-        for (entity, mut mesh) in &mut lit {
+    }
+    for (entity, mut mesh, child_of) in &mut lit {
+        if !wants_flat(child_of) {
             mesh.set_changed();
             commands.entity(entity).remove::<Lightmap>();
         }

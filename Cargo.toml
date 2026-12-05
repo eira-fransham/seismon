@@ -36,7 +36,6 @@ members = [
     "crates/seismon-lq-downloader",
     "crates/seismon-bsp",
 ]
-exclude = ["patches"]
 
 [workspace.package]
 version = "0.4.1"
@@ -213,8 +212,3 @@ opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 3
-
-[patch.crates-io]
-# Light probes ignore their `RenderLayers` when assigned to clusters, so the viewmodel's overlay
-# camera can't use the map's irradiance volume. See `patches/bevy_light/src/cluster/assign.rs`.
-bevy_light = { path = "patches/bevy_light" }
