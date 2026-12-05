@@ -117,7 +117,7 @@ impl Plugin for MdlPlugin {
 ///
 /// > TODO: Revisit this and figure out how to calculate the best lightmap brightness, or use the
 /// > lightmap under each model like Quake's `R_LightPoint`.
-const FLAT_LIGHT_LEVEL: u8 = 40;
+const FLAT_LIGHT_LEVEL: u8 = 64;
 
 /// The lightmap exposure of models' materials, which has to match the exposure of the BSP's
 /// lightmaps (`seismon_bsp`'s default) for [`FLAT_LIGHT_LEVEL`] to be as bright as the world.
