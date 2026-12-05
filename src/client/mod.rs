@@ -312,8 +312,8 @@ struct LightGridVars {
     r_lightgrids: f32,
 }
 
-/// Lights models with flat light when the map has no light grid (irradiance volume), or when
-/// `r_lightgrids` is off, as they would otherwise be unlit.
+/// Lights models with flat light when the map has no light grid, or when `r_lightgrids` is
+/// off, as they would otherwise be unlit.
 fn update_model_flat_lighting(
     client: Single<(&bevy_mod_commands::Registry, &CvarCache<LightGridVars>), With<ClientRoot>>,
     // Items' own light grids only light the item, not the map.
@@ -332,7 +332,9 @@ fn update_model_flat_lighting(
         }
     };
 
-    flat.set_if_neq(bevy_mod_mdl::MdlFlatLighting { enabled: !use_light_grids || volumes.is_empty() });
+    flat.set_if_neq(bevy_mod_mdl::MdlFlatLighting {
+        enabled: !use_light_grids || volumes.is_empty(),
+    });
 }
 
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash, Reflect)]

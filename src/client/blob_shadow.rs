@@ -1,17 +1,14 @@
-//! Soft shadows under models, which ground them in the world without real-time lights.
-//!
 //! Each model gets a box under its feet, drawn with [`BlobShadowMaterial`], which darkens the
 //! surfaces inside it using the camera's depth prepass. There are two kinds of shadow:
 //!
-//! - [`ShadowMode::Ellipsoid`]: the model is approximated by an ellipsoid, which softly blocks
-//!   the light coming from the direction that the map's light grid (irradiance volume) says it
-//!   comes from. The box is wider, so that the shadow can fall to one side.
-//! - [`ShadowMode::Blob`]: a soft circle straight down, like Half-Life's. This is the fallback
-//!   when models aren't lit by a light grid ([`MdlFlatLighting`]).
+//! - [`ShadowMode::Ellipsoid`]: ellipsoid shadow which roughly approximates expected shadow direction
+//!   based on the lightgrid (if the map has one). Requires `r_shadows 2`.
+//! - [`ShadowMode::Blob`]: basic soft circle straight down, like in Half-Life. This is the fallback
+//!   when models aren't lit by a light grid ([`MdlFlatLighting`]) or when `r_shadows` is `1`.
 //!
 //! MDLs and brush models from their own BSP files ([`ItemBrushModel`]s, like ammo boxes) cast
-//! shadows. Models that are mostly fullbright (flames, torches) are light sources rather than lit
-//! objects, so they don't.
+//! shadows. Models that are >50% fullbright (e.g. torches) are light sources rather than lit
+//! objects, so they don't. Kinda janky but seems to look good.
 
 use bevy::{
     asset::{AssetPath, embedded_asset, embedded_path},
@@ -41,21 +38,21 @@ use super::{
     state::{ViewModel, Worldspawn},
 };
 
-/// How far above a model's feet the shadow box reaches, in Quake units. Catches floors that are
-/// slightly higher than the feet (slopes, stairs).
-const SHADOW_LIFT: f32 = 8.;
+/// How far above a model's feet the shadow box reaches, in Quake units. Allows shadows to cast
+/// 1 step above the model's base.
+const SHADOW_START_HEIGHT: f32 = 8.;
 
 /// How far below a model's feet its shadow reaches, in Quake units. The shadow fades out over
 /// this distance.
-const SHADOW_DROP: f32 = 56.;
+const SHADOW_FADE_DIST: f32 = 56.;
 
-const SHADOW_HEIGHT: f32 = SHADOW_LIFT + SHADOW_DROP;
+const SHADOW_HEIGHT: f32 = SHADOW_START_HEIGHT + SHADOW_FADE_DIST;
 
 /// Models with more than this fraction of fullbright texels don't cast shadows.
 const MAX_FULLBRIGHT_FRACTION: f32 = 0.5;
 
-/// The shadow's radius relative to the average horizontal half-extent of the model's frame.
-/// Frame bounds include outstretched limbs and weapons, so the body is narrower than them.
+/// The shadow's radius, as a fraction of the model's frame size.
+// TODO: Make this a cvar
 const RADIUS_SCALE: f32 = 0.9;
 
 /// Which kind of shadow models cast. See the [module docs](self).
@@ -82,8 +79,8 @@ impl ShadowMode {
     fn spread(self) -> f32 {
         match self {
             Self::Blob => 1.,
-            // Room for the shadow to fall to one side, at the lowest light elevation that the
-            // shader allows.
+            // Since the ellipsoid shadows are directional, we expand the box so
+            // that it can tilt.
             Self::Ellipsoid => 4.,
         }
     }
@@ -117,7 +114,7 @@ impl Plugin for BlobShadowPlugin {
 
 #[derive(Deserialize, Clone, Copy, Debug)]
 pub struct ShadowVars {
-    /// 0: no shadows, 1: blob shadows, 2: ellipsoid shadows (blobs without a light grid).
+    /// 0: no shadows, 1: blob shadows, 2: ellipsoid shadows if lightgrid available, blob shadows otherwise.
     pub r_shadows: f32,
     /// The darkness at the centre of a shadow, from 0 to 1.
     pub r_shadowalpha: f32,
@@ -199,7 +196,7 @@ fn init_blob_shadow_assets(
         material: materials.add(BlobShadowMaterial {
             params: BlobShadowParams {
                 opacity: 0.,
-                feet_z: 0.5 - SHADOW_LIFT / SHADOW_HEIGHT,
+                feet_z: 0.5 - SHADOW_START_HEIGHT / SHADOW_HEIGHT,
                 mode: ShadowMode::Blob.shader_value(),
                 spread: ShadowMode::Blob.spread(),
                 gradient_offset: Vec2::ZERO,
@@ -455,7 +452,11 @@ fn shadow_box(quake_from_model: Affine3A, min: Vec3, max: Vec3, spread: f32) -> 
     let width = radius * 2. * spread;
     ShadowBox {
         transform: Transform {
-            translation: Vec3::new(centre.x, centre.y, feet + SHADOW_LIFT - SHADOW_HEIGHT / 2.),
+            translation: Vec3::new(
+                centre.x,
+                centre.y,
+                feet + SHADOW_START_HEIGHT - SHADOW_HEIGHT / 2.,
+            ),
             rotation: Quat::IDENTITY,
             scale: Vec3::new(width, width, SHADOW_HEIGHT),
         },
@@ -464,7 +465,7 @@ fn shadow_box(quake_from_model: Affine3A, min: Vec3, max: Vec3, spread: f32) -> 
 }
 
 /// Moves each shadow under its model. This runs after transform propagation so that the shadow
-/// is under the model's position this frame, and writes the shadow's [`GlobalTransform`] itself.
+/// is under the position for this frame.
 fn place_blob_shadows(
     client: Single<(&Registry, &CvarCache<ShadowVars>), With<ClientRoot>>,
     flat_lighting: Res<MdlFlatLighting>,
@@ -518,7 +519,6 @@ fn place_blob_shadows(
 mod tests {
     use super::*;
 
-    /// A 32x32x56 model standing with its origin 24 units above its feet, like a Quake monster.
     const MONSTER_MIN: Vec3 = Vec3::new(-16., -16., -24.);
     const MONSTER_MAX: Vec3 = Vec3::new(16., 16., 32.);
 
@@ -531,8 +531,8 @@ mod tests {
 
         let top = shadow.translation.z + shadow.scale.z / 2.;
         let bottom = shadow.translation.z - shadow.scale.z / 2.;
-        assert_eq!(top, at.z - 24. + SHADOW_LIFT);
-        assert_eq!(bottom, at.z - 24. - SHADOW_DROP);
+        assert_eq!(top, at.z - 24. + SHADOW_START_HEIGHT);
+        assert_eq!(bottom, at.z - 24. - SHADOW_FADE_DIST);
         assert_eq!(shadow.translation.truncate(), at.truncate());
         assert_eq!(shadow.scale.x, 32. * RADIUS_SCALE);
         assert_eq!(shadow.rotation, Quat::IDENTITY);
@@ -552,7 +552,6 @@ mod tests {
 
     #[test]
     fn shadow_follows_mesh_scale_and_offset() {
-        // MDL meshes are stored as bytes, scaled and offset into model space by the root entity.
         let quake_from_model = Affine3A::from_scale_rotation_translation(
             Vec3::new(0.5, -0.5, 0.25),
             Quat::IDENTITY,
@@ -563,9 +562,8 @@ mod tests {
 
         let shadow = shadow_box(quake_from_model, min, max, 1.);
 
-        // The model spans -32..32 in X and Y, and -24..8 in Z.
         let top = shadow.transform.translation.z + shadow.transform.scale.z / 2.;
-        assert_eq!(top, -24. + SHADOW_LIFT);
+        assert_eq!(top, -24. + SHADOW_START_HEIGHT);
         assert_eq!(shadow.transform.translation.truncate(), Vec2::ZERO);
         assert_eq!(shadow.transform.scale.x, 64. * RADIUS_SCALE);
         assert_eq!(shadow.half_height, 16. / SHADOW_HEIGHT);
@@ -579,7 +577,6 @@ mod tests {
         assert_eq!(wide.transform.scale.x, narrow.transform.scale.x * 4.);
         assert_eq!(wide.transform.scale.z, narrow.transform.scale.z);
         assert_eq!(wide.half_height, narrow.half_height);
-        // The model is 56 units tall.
         assert_eq!(narrow.half_height, 28. / SHADOW_HEIGHT);
     }
 

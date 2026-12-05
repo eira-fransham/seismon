@@ -98,7 +98,7 @@ impl Plugin for MdlPlugin {
                     // Clip changes must be written to the instance buffers this frame.
                     .before(bevy_open_vat::system::update_instance_data),
             )
-            // In `Update` so that the meshes are re-specialized in this frame's `PostUpdate`.
+            // In `Update` so that the meshes are re-specialised in this frame's `PostUpdate`.
             .add_systems(Update, apply_flat_lighting);
     }
 
@@ -107,7 +107,7 @@ impl Plugin for MdlPlugin {
             Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
             TextureDimension::D2,
             vec![FLAT_LIGHT_LEVEL, FLAT_LIGHT_LEVEL, FLAT_LIGHT_LEVEL, 255],
-            // The same encoding as BSP lightmaps, so the level means the same as theirs.
+            // Use the same format as BSPs, so we can normalise light against one another
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::RENDER_WORLD,
         ));
@@ -116,9 +116,6 @@ impl Plugin for MdlPlugin {
 }
 
 /// The light level (as a lightmap byte) that models are lit with when [`MdlFlatLighting`] is on.
-///
-/// > TODO: Revisit this and figure out how to calculate the best lightmap brightness, or use the
-/// > lightmap under each model like Quake's `R_LightPoint`.
 const FLAT_LIGHT_LEVEL: u8 = 64;
 
 /// The lightmap exposure of models' materials, which has to match the exposure of the BSP's
@@ -126,8 +123,7 @@ const FLAT_LIGHT_LEVEL: u8 = 64;
 const LIGHTMAP_EXPOSURE: f32 = 10_000.;
 
 /// Whether models are lit with a flat, single-texel lightmap instead of light probes (e.g. a
-/// map's irradiance volume). Use this when there are no light probes, which would otherwise leave
-/// models unlit.
+/// map's lightgrid). This is a global setting, for a per-model override see [`MdlForceFlatLighting`].
 #[derive(Resource, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[reflect(Resource)]
 pub struct MdlFlatLighting {
@@ -135,18 +131,18 @@ pub struct MdlFlatLighting {
 }
 
 /// Always lights the model of this entity (an entity with [`MdlSettings`]) with the flat lightmap
-/// of [`MdlFlatLighting`], even when [`MdlFlatLighting`] is off.
+/// of [`MdlFlatLighting`], even when [`MdlFlatLighting`] is off. Used for the viewmodel until Bevy
+/// PR #26826 is merged.
 #[derive(Component, Reflect, Clone, Copy, Debug, Default)]
 #[reflect(Component)]
 pub struct MdlForceFlatLighting;
 
-/// The single-texel lightmap of [`MdlFlatLighting`], shared by every model.
+/// One-texel lightmap of [`MdlFlatLighting`], shared by every model.
 #[derive(Resource)]
 struct MdlFlatLightmap(Handle<Image>);
 
-/// Adds or removes the flat lightmap on every model, following [`MdlFlatLighting`] and
-/// [`MdlForceFlatLighting`]. A lightmap takes the place of light probes, so models with one ignore
-/// them.
+/// Processes [`MdlFlatLighting`] and [`MdlForceFlatLighting`] and applies/removes the dummy lightmap
+/// appropriately.
 fn apply_flat_lighting(
     mut commands: Commands,
     flat: Res<MdlFlatLighting>,
@@ -158,12 +154,12 @@ fn apply_flat_lighting(
     mut lit: Query<(Entity, &mut Mesh3d, &ChildOf), (With<CalculatedMdlSettings>, With<Lightmap>)>,
     forced: Query<(), With<MdlForceFlatLighting>>,
 ) {
-    // A model's root entity is a child of the entity with its `MdlSettings`.
+    // A model's root entity is a child of the entity with its `MdlSettings` because of the scene structure.
     let wants_flat = |ChildOf(parent): &ChildOf| flat.enabled || forced.contains(*parent);
 
-    // Whether a mesh is lightmapped is part of its pipeline, but Bevy only re-specializes meshes
-    // whose mesh or material changed. Without this, the mesh would be drawn with a lightmapped
-    // bind group and a non-lightmapped pipeline (or vice versa), which is a wgpu validation error.
+    // We need to manually mark the mesh as changed in each of these loops, otherwise Bevy doesn't re-specialise
+    // the pipeline when the lightmap is added/removed.
+
     for (entity, mut mesh, child_of) in &mut unlit {
         if wants_flat(child_of) {
             mesh.set_changed();
@@ -174,6 +170,7 @@ fn apply_flat_lighting(
             });
         }
     }
+
     for (entity, mut mesh, child_of) in &mut lit {
         if !wants_flat(child_of) {
             mesh.set_changed();
@@ -329,9 +326,8 @@ impl Mdl {
             .reduce(|(a_min, a_max), (b_min, b_max)| (a_min.min(b_min), a_max.max(b_max)))
     }
 
-    /// The fraction (0 to 1) of the default skin's texels that use fullbright palette colours,
-    /// which ignore lighting. Models that are mostly fullbright (flames, torches) are light sources
-    /// rather than lit objects.
+    /// Percentage of MDL texture which is a fullbright pixel. Kinda janky way to prevent torches
+    /// etc from shadowing themselves, but seems to work ok.
     pub fn fullbright_fraction(&self) -> f32 {
         self.fullbright_fraction
     }

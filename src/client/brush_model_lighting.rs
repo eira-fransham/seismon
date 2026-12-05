@@ -1,14 +1,5 @@
-//! Lights brush models from their own BSP files (ammo and health boxes, `maps/b_*.bsp`) with the
-//! map's light grid, like MDLs.
-//!
-//! These models come with their own lighting, baked into their BSP: lightmaps, and sometimes a
-//! light grid, which `seismon_bsp` turns into a small irradiance volume that moves with the model.
-//! Neither depends on where the model is in the map, and Bevy ignores light probes for lightmapped
-//! meshes. So while models are lit by the map's light grid (whenever [`MdlFlatLighting`] is off),
-//! the item's own lightmaps and light probes are removed, and they're put back when it's on.
-//!
-//! The map's own brush models (doors, platforms) come from the map's BSP, whose lighting was baked
-//! for where they are, so they're left alone.
+//! Lights brush models from their own BSP files (e.g. ammo and health boxes) with the
+//! map's light grid, like MDLs. Doesn't affect BSP models like doors/platforms/etc.
 
 use bevy::{
     ecs::entity_disabling::Disabled, light::LightProbe, pbr::Lightmap, prelude::*,
