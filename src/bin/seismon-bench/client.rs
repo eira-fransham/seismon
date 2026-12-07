@@ -1,14 +1,21 @@
 //! `seismon-bench client`: the full game, with a window, renderer, audio and listen server.
 
 use std::{
-    sync::{Arc, Mutex},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use bevy::{
     diagnostic::{DiagnosticsStore, EntityCountDiagnosticsPlugin},
     prelude::*,
-    render::diagnostic::RenderDiagnosticsPlugin,
+    render::{
+        diagnostic::RenderDiagnosticsPlugin,
+        view::window::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
+    },
     time::TimeUpdateStrategy,
     window::PresentMode,
 };
@@ -65,6 +72,11 @@ pub struct ClientArgs {
     #[arg(long)]
     pub no_render_diagnostics: bool,
 
+    /// Save a screenshot of the window here once the measurement ends (e.g. to compare how a
+    /// change looks).
+    #[arg(long)]
+    pub screenshot: Option<PathBuf>,
+
     /// Extra client console commands, as for `seismon` (e.g. `+r_drawviewmodel 0`).
     #[arg(last = true)]
     pub client_cmds: Vec<String>,
@@ -83,6 +95,8 @@ enum Phase {
     Loading,
     Warmup,
     Measuring,
+    /// Waiting for `--screenshot` to be saved.
+    Screenshot,
     Done,
 }
 
@@ -107,6 +121,9 @@ struct Bench {
     /// Where the finished report goes, as the app owns this resource.
     result: Arc<Mutex<Option<Result<Report, String>>>>,
     report: Option<Report>,
+    screenshot: Option<PathBuf>,
+    /// Set once the screenshot has been saved.
+    screenshot_saved: Arc<AtomicBool>,
 }
 
 pub fn run(args: ClientArgs) -> Result<Report, String> {
@@ -119,6 +136,7 @@ pub fn run(args: ClientArgs) -> Result<Report, String> {
         pause_server,
         load_timeout,
         no_render_diagnostics,
+        screenshot,
         client_cmds,
     } = args;
 
@@ -193,6 +211,8 @@ pub fn run(args: ClientArgs) -> Result<Report, String> {
         samples: Samples::default(),
         result: result.clone(),
         report: Some(report),
+        screenshot,
+        screenshot_saved: default(),
     })
     .add_systems(First, start_frame)
     .add_systems(PreUpdate, drive_input.before(SendInputSystems))
@@ -237,6 +257,7 @@ fn record_input(mut bench: ResMut<Bench>, mut messages: MessageReader<ClientMess
 }
 
 fn end_frame(
+    mut commands: Commands,
     mut bench: ResMut<Bench>,
     state: Option<Res<State<ClientGameState>>>,
     diagnostics: Res<DiagnosticsStore>,
@@ -270,6 +291,13 @@ fn end_frame(
             return;
         }
         Phase::Measuring => {}
+        Phase::Screenshot => {
+            if bench.screenshot_saved.load(Ordering::Relaxed) {
+                bench.phase = Phase::Done;
+                exit.write(AppExit::Success);
+            }
+            return;
+        }
         Phase::Done => return,
     }
 
@@ -326,6 +354,16 @@ fn end_frame(
         }
         std::mem::take(&mut bench.samples).finish(&mut report, &["frame_ms"]);
         *bench.result.lock().unwrap() = Some(Ok(report));
-        exit.write(AppExit::Success);
+
+        if let Some(path) = &bench.screenshot {
+            let saved = bench.screenshot_saved.clone();
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path.clone()))
+                .observe(move |_: On<ScreenshotCaptured>| saved.store(true, Ordering::Relaxed));
+            bench.phase = Phase::Screenshot;
+        } else {
+            exit.write(AppExit::Success);
+        }
     }
 }
