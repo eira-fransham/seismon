@@ -7,6 +7,7 @@ use bevy::{
     pbr::Lightmap,
     render::{
         Render, RenderApp, RenderSystems,
+        diagnostic::RecordDiagnostics as _,
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         globals::{GlobalsBuffer, GlobalsUniform},
         render_asset::{RenderAssetPlugin, RenderAssets},
@@ -332,12 +333,17 @@ pub fn composite_animated_lighting(world: &World, mut render_context: RenderCont
     let animated_lighting_assets = world.resource::<RenderAssets<AnimatedLighting>>();
     let gpu_images = world.resource::<RenderAssets<GpuImage>>();
 
+    // Recorded if `RenderDiagnosticsPlugin` is added, e.g. by `seismon-bench`.
+    let diagnostics = render_context.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+
     let mut pass = render_context.command_encoder().begin_compute_pass(&ComputePassDescriptor {
         label: Some("Composite animated lighting"),
         ..default()
     });
+    let span = diagnostics.pass_span(&mut pass, "animated_lighting");
 
-    for (id, bind_group) in &bind_groups.values {
+    'dispatch: for (id, bind_group) in &bind_groups.values {
         let Some(animated_lighting) = animated_lighting_assets.get(*id) else { continue };
         let Some(output_image) = gpu_images.get(&animated_lighting.output) else { continue };
 
@@ -347,7 +353,7 @@ pub fn composite_animated_lighting(world: &World, mut render_context: RenderCont
                 let Some(pipeline) =
                     pipeline_cache.get_compute_pipeline(pipeline.lightmap_pipeline)
                 else {
-                    return;
+                    break 'dispatch;
                 };
 
                 pass.set_pipeline(pipeline);
@@ -366,7 +372,7 @@ pub fn composite_animated_lighting(world: &World, mut render_context: RenderCont
                 let Some(pipeline) =
                     pipeline_cache.get_compute_pipeline(pipeline.irradiance_volume_pipeline)
                 else {
-                    return;
+                    break 'dispatch;
                 };
 
                 pass.set_pipeline(pipeline);
@@ -394,4 +400,6 @@ pub fn composite_animated_lighting(world: &World, mut render_context: RenderCont
             }
         }
     }
+
+    span.end(&mut pass);
 }

@@ -636,6 +636,8 @@ impl Collision {
         end: Vec3,
         kind: CollideKind,
     ) -> Result<(Trace, Option<Entity>), CollisionError> {
+        crate::perf_count!(COLLISION_TRACES);
+        crate::perf_span_detailed!("trace_move");
         debug!("start={start} min={min} max={max} end={end}",);
 
         let worldspawn = ents.worldspawn(world);

@@ -256,6 +256,7 @@ mod systems {
                     } else {
                         DEFAULT_SOUND_PACKET_ATTENUATION
                     };
+                    crate::perf_count!(CLIENT_SOUND_ENTITIES);
                     commands.spawn((
                         Sound,
                         ChildOf(sound.entity),

@@ -49,6 +49,7 @@ fn field_name(ctx: &QcVmCtx<'_>, field: &Fld) -> Result<String, InteropError> {
 
 /// The entities after `start` (all of them for `world`), in edict order.
 fn entities_after(ctx: &QcVmCtx<'_>, start: Entity) -> Vec<Entity> {
+    crate::perf_count!(QC_FIND_SCANS);
     let mut edict = edict_of(ctx, start);
     let mut out = Vec::new();
     while let Some((next, entity)) = ctx.storage.next_edict(ctx.world, edict) {
@@ -70,6 +71,7 @@ fn find_chain(
     chain: Option<&Fld>,
     mut matches: impl FnMut(&QcVmCtx<'_>, Entity) -> bool,
 ) -> Result<Entity, InteropError> {
+    crate::perf_count!(QC_FIND_SCANS);
     let chain = match chain {
         Some(field) if builtin_argc() > 2 => field_name(ctx, field)?,
         _ => "chain".to_owned(),

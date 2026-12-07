@@ -275,6 +275,7 @@ pub(super) fn qc_get(
     reference: ReflectReference,
     key: ScriptValue,
 ) -> Result<ScriptValue, InteropError> {
+    crate::perf_count!(QC_FIELD_GETS);
     let world = ctx.world()?;
     let value = world.with_world_access(|w| {
         let resolved = resolve(w, &reference)?;
@@ -309,6 +310,7 @@ pub(super) fn qc_set(
     key: ScriptValue,
     value: ScriptValue,
 ) -> Result<(), InteropError> {
+    crate::perf_count!(QC_FIELD_SETS);
     let world = ctx.world()?;
     let found = world.with_world_access(|w| {
         let resolved = resolve(w, &reference)?;

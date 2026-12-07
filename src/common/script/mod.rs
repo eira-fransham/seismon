@@ -194,6 +194,8 @@ pub fn call_fn_with(
         warn!("Tried to call the null function");
         return Ok(ScriptValue::Unit);
     };
+    crate::perf_count!(QC_CALLS);
+    crate::perf_span_detailed!("qc_call");
     with_guard(world, |_guard| function.call(args, ENGINE_CALL_CONTEXT))
 }
 
@@ -223,11 +225,13 @@ pub fn call_named(
     else {
         return Ok(None);
     };
+    crate::perf_span!("qc_call_named", name);
     if current_root() == Some(root) {
         let function = function.clone();
         return call_fn(world, &function, args).map(Some);
     }
 
+    crate::perf_count!(QC_CALLS);
     let args = script_args(world, args);
     let recipients = recipients(world, root);
     with_guard(world, |guard| {

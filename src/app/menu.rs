@@ -8,7 +8,7 @@ use bevy::{
     log::warn,
 };
 use bevy_mod_commands::{Cmd, Registry, RunCmd};
-use seismon::client::menu::{Menu, MenuBodyView, MenuBuilder, MenuView};
+use crate::client::menu::{Menu, MenuBodyView, MenuBuilder, MenuView};
 
 pub fn build_main_menu(builder: MenuBuilder) -> anyhow::Result<Menu> {
     Ok(builder

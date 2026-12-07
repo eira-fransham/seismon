@@ -24,3 +24,12 @@ num.workspace = true
 num-derive.workspace = true
 num-traits.workspace = true
 snafu.workspace = true
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+# The cost of passing server messages to a client in the same process, encoded or not. See
+# `benches/payload.rs`.
+[[bench]]
+name = "payload"
+harness = false

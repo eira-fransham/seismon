@@ -163,6 +163,31 @@ pub fn edict_is_stuck(world: &mut World, edict: u16) -> Result<bool, ServerError
     ServerCtx::new(world).entity_is_stuck(entity)
 }
 
+/// The value of field `name` of edict `edict`, formatted as in snapshots.
+pub fn edict_field(world: &World, edict: u16, name: &str) -> Result<QcValue, ServerError> {
+    let entity = edict_entity(world, edict)?;
+    let tables = world
+        .get_resource::<QcTables>()
+        .ok_or_else(|| ServerError::with_msg("No level is running"))?;
+    tables.fields.get(world, entity, name).map_err(|e| ServerError::with_msg(format!("{e}")))
+}
+
+/// Sets field `name` of edict `edict` to `value`, as QuakeC would.
+pub fn set_edict_field(
+    world: &mut World,
+    edict: u16,
+    name: &str,
+    value: QcValue,
+) -> Result<(), ServerError> {
+    let entity = edict_entity(world, edict)?;
+    let fields = world
+        .get_resource::<QcTables>()
+        .ok_or_else(|| ServerError::with_msg("No level is running"))?
+        .fields
+        .clone();
+    fields.set(world, entity, name, value).map_err(|e| ServerError::with_msg(format!("{e}")))
+}
+
 /// Every named global, for debugging (see `SEISMON_PARITY_ALL_FIELDS`).
 fn debug_globals(world: &World, tables: &QcTables) -> Vec<(String, String)> {
     use bevy_mod_scripting_qcvm::{

@@ -237,6 +237,7 @@ fn find(
     field: u16,
     matching: &[u8],
 ) -> Result<Entity, InteropError> {
+    crate::perf_count!(QC_FIND_SCANS);
     let Some(name) = ctx.storage.field_name(ctx.world, field) else {
         return Err(qc_error(format!("find: invalid field {field}")));
     };
@@ -270,6 +271,7 @@ fn find_radius(
     find_origin: Vec3,
     find_radius: f32,
 ) -> Result<Entity, InteropError> {
+    crate::perf_count!(QC_FIND_SCANS);
     // `SOLID_NOT`
     const SOLID_NOT: f32 = 0.;
 

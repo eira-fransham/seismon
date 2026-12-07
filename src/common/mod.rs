@@ -2,6 +2,7 @@ pub mod console;
 pub mod math;
 pub mod net;
 pub mod parse;
+pub mod perf;
 pub mod qc;
 pub mod script;
 pub mod shared_asset;
