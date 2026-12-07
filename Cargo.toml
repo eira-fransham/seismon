@@ -9,6 +9,8 @@ resolver = "2"
 documentation = "https://docs.rs/seismon"
 description = "A modern, extensible Quake engine"
 
+default-run = "seismon"
+
 version.workspace = true
 license.workspace = true
 repository.workspace = true
