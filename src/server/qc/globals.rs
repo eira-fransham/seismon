@@ -9,10 +9,7 @@ use hashbrown::HashMap;
 
 use crate::{
     common::{qc::QcHandle, script::ScriptSchema},
-    server::{
-        limit_vec3,
-        qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch},
-    },
+    server::qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch},
 };
 
 qc_components! {

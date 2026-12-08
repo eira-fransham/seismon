@@ -1966,7 +1966,7 @@ dependencies = [
 [[package]]
 name = "bevy_mod_scripting_qcvm"
 version = "0.5.0"
-source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#d3ab667029285227782ccbf08e6081291701c9fc"
+source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#8376fa0f27e4a0294e968fb9aadbe76a8fae95e7"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -7351,7 +7351,7 @@ dependencies = [
 [[package]]
 name = "qcvm"
 version = "0.5.1"
-source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#d3ab667029285227782ccbf08e6081291701c9fc"
+source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#8376fa0f27e4a0294e968fb9aadbe76a8fae95e7"
 dependencies = [
  "anyhow",
  "arc-slice",

@@ -85,6 +85,9 @@ pub fn vm_config() -> QcVmConfig {
             missing_arguments: MissingArguments::Stale,
             max_statements: QC_MAX_STATEMENTS,
             backend: Backend::Jit,
+            // Fields and globals are plain component data that only builtins and the engine
+            // change, so they can be cached between builtin calls (see `QcStorageImpl`).
+            cache_host_access: true,
         })
         // `remove` despawns entities, but QuakeC can still have them in fields and globals. In
         // Quake they are freed edicts, which read as zero, rather than errors.

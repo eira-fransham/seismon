@@ -101,9 +101,13 @@ impl EntPhysics {
     }
 
     /// Limits the entity's velocity by clamping each component (not the
-    /// magnitude!) to an absolute value of `sv_maxvelocity`.
+    /// magnitude!) to an absolute value of `sv_maxvelocity`. Like Quake's `SV_CheckVelocity`,
+    /// invalid components of the velocity and origin (which QuakeC may have stored) are zeroed.
     pub fn limit_velocity(&mut self, sv_maxvelocity: f32) {
         self.set_velocity(limit_vec3(self.velocity, Some(sv_maxvelocity)));
+        if !self.origin.is_finite() {
+            self.set_origin(self.origin);
+        }
     }
 
     pub fn abs_bounding_box(&self) -> Aabb3d {

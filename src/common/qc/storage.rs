@@ -53,6 +53,10 @@ pub trait QcStorageImpl: Any + Send + Sync + 'static {
     ) -> Result<QcValue, InteropError>;
 
     /// Sets a field of `entity`.
+    ///
+    /// This must only change that field, and store `value` as it is (so that getting the field
+    /// returns `value`), as QuakeC caches fields and globals between builtin calls (see
+    /// `VmOptions::cache_host_access`). The same goes for [`QcStorageImpl::set_global`].
     fn set_field(
         &self,
         world: &mut World,
@@ -239,12 +243,20 @@ struct Resolved {
     target: Target,
     root: Entity,
     storage: Arc<dyn QcStorageImpl>,
-    ids: QcComponentIds,
 }
 
 /// Finds whether `reference` is to a QuakeC entity or worldspawn's globals, and the storage of
 /// the VM that it belongs to.
 fn resolve(world: &World, reference: &ReflectReference) -> Option<Resolved> {
+    let (target, root, storage, _) = resolve_borrowed(world, reference)?;
+    Some(Resolved { target, root, storage: storage.clone() })
+}
+
+/// [`resolve`], borrowing the storage from `world`.
+fn resolve_borrowed<'w>(
+    world: &'w World,
+    reference: &ReflectReference,
+) -> Option<(Target, Entity, &'w Arc<dyn QcStorageImpl>, QcComponentIds)> {
     let ids = *world.get_resource::<QcComponentIds>()?;
     let ReflectBase::Component(entity, id) = *reference.base.base_id() else {
         return None;
@@ -256,8 +268,9 @@ fn resolve(world: &World, reference: &ReflectReference) -> Option<Resolved> {
     } else {
         return None;
     };
-    let (root, storage) = storage_of(world, entity)?;
-    Some(Resolved { target, root, storage, ids })
+    let root = vm_root(world, entity)?;
+    let storage = &world.get::<QcStorage>(root)?.0;
+    Some((target, root, storage, ids))
 }
 
 fn key_name(key: &ScriptValue) -> Result<&str, InteropError> {
@@ -278,11 +291,11 @@ pub(super) fn qc_get(
     crate::perf_count!(QC_FIELD_GETS);
     let world = ctx.world()?;
     let value = world.with_world_access(|w| {
-        let resolved = resolve(w, &reference)?;
+        // The storage is only needed while the world is accessed, so it isn't cloned.
+        let (target, _, storage, ids) = resolve_borrowed(w, &reference)?;
         let get = || {
             let name = key_name(&key)?;
-            let storage = &resolved.storage;
-            let value = match resolved.target {
+            let value = match target {
                 Target::Field(entity) => {
                     let field = storage.field(w, name).ok_or_else(|| no_such_field(name))?;
                     storage.get_field(w, entity, field)
@@ -292,7 +305,7 @@ pub(super) fn qc_get(
                     storage.get_global(w, global)
                 }
             }?;
-            Ok(to_script(value, &resolved.ids))
+            Ok(to_script(value, &ids))
         };
         Some(get())
     })?;
