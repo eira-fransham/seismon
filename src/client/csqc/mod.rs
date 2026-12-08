@@ -39,7 +39,7 @@ use bevy_mod_scripting::{
 };
 use bevy_mod_scripting_qcvm::{
     QcEntity, QcVmConfig,
-    qcvm::{MissingArguments, VmOptions},
+    qcvm::{Backend, MissingArguments, VmOptions},
 };
 use qcvm_defs_csqc::{CSQC_API_VERSION, entry_points};
 
@@ -55,8 +55,9 @@ use crate::{
     },
     common::{
         qc::{
-            CsqcBuiltins, QcStorage, QcValue, add_core_plugin, core_builtins::core_builtins,
-            ext::add_shared_extensions, extension::SeismonExtensionPlugin,
+            CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
+            core_builtins::core_builtins, ext::add_shared_extensions,
+            extension::SeismonExtensionPlugin,
         },
         script::{self, ScriptSchema},
     },
@@ -146,6 +147,8 @@ pub fn vm_config() -> QcVmConfig {
         .with_options(VmOptions {
             // As for the server's VM: QuakeC compilers allow calls with missing arguments.
             missing_arguments: MissingArguments::Stale,
+            max_statements: QC_MAX_STATEMENTS,
+            backend: Backend::Jit,
         })
         .with_host_globals(HOST_GLOBALS)
 }

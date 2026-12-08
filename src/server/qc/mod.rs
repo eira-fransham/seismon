@@ -17,13 +17,13 @@ use bevy_mod_scripting::bindings::InteropError;
 pub use bevy_mod_scripting_qcvm::QcScriptingPlugin;
 use bevy_mod_scripting_qcvm::{
     QcVmConfig, RemovedEntities,
-    qcvm::{MissingArguments, VmOptions},
+    qcvm::{Backend, MissingArguments, VmOptions},
 };
 
 pub use crate::common::qc::is_storable;
 use crate::common::{
     qc::{
-        QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
+        QC_MAX_STATEMENTS, QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
         ext::add_shared_extensions,
         extension::SeismonExtensionPlugin,
         storage::{self, QcHandle},
@@ -83,6 +83,8 @@ pub fn vm_config() -> QcVmConfig {
             // `id1/progs.dat` relies on stale parameters: `ogre_smash12` calls `ai_charge()`
             // without its argument, so it gets whatever the last call left in `OFS_PARM0`.
             missing_arguments: MissingArguments::Stale,
+            max_statements: QC_MAX_STATEMENTS,
+            backend: Backend::Jit,
         })
         // `remove` despawns entities, but QuakeC can still have them in fields and globals. In
         // Quake they are freed edicts, which read as zero, rather than errors.

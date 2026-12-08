@@ -123,6 +123,10 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
             }),
             ..default()
         })
+        .set(LogPlugin {
+            filter: "wgpu=error,naga=warn,cranelift_jit=warn".into(),
+            ..Default::default()
+        })
         .set(ImagePlugin::default().with_default_sampler(ImageSamplerDescriptor {
             mag_filter: ImageFilterMode::Nearest,
             min_filter: ImageFilterMode::Linear,

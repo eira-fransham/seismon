@@ -45,6 +45,10 @@ pub use self::{
 /// created are told apart from QuakeC's.
 pub const QC_CREATED_HELP: &str = "cvar created by QuakeC";
 
+/// Most mods/maps, even modern ones, work with the default. However, the absolutely absurd map `qbj3_hcm`
+/// won't run without this limit increased.
+pub const QC_MAX_STATEMENTS: std::num::NonZeroU32 = std::num::NonZeroU32::new(100_000_000).unwrap();
+
 /// The namespace that the server's builtins are registered in.
 pub struct SsqcBuiltins;
 
