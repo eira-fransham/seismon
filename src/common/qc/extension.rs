@@ -97,8 +97,7 @@ pub struct SeismonExtensionPlugin<E: SeismonExtension, N: 'static> {
     pub extension: Arc<E>,
     /// Which owners the extension applies to, or `None` for every owner.
     pub filter: Option<ExtensionFilter>,
-    /// Whether `checkextension` doesn't report the extension's names, e.g. for extensions that are
-    /// only partly implemented.
+    /// If `true`, prevent the [`names`](SeismonExtension::names) from being reported by `checkextension`.
     pub hidden: bool,
     _namespace: PhantomData<fn() -> N>,
 }
