@@ -47,9 +47,9 @@ pub struct MouseDelta(pub Vec2);
 // TODO: Turn this into a state instead of a resource
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InputFocus {
-    #[default]
     Console,
     Game,
+    #[default]
     Menu,
 }
 
