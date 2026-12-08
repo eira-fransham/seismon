@@ -174,7 +174,14 @@ pub(crate) fn animate_mdl_poses(
         if player.dirty || new_pose != player.pose {
             match transition(lerp, player.shown, player.dirty, &interp, pose.duration_secs) {
                 Transition::Snap => snap(&mut animator, pose.clip.clone(), &time),
-                Transition::Fade(secs) => animator.crossfade_to(pose.clip.clone(), 0., secs, &time),
+                Transition::Fade(secs) => {
+                    // QBJ3 has smoother animation than the default 10FPS, so every
+                    // time it tried to change it would reset the blend amount to 0.
+                    if let Some(target) = animator.blend_clip().cloned() {
+                        snap(&mut animator, target, &time);
+                    }
+                    animator.crossfade_to(pose.clip.clone(), 0., secs, &time);
+                }
             }
         }
 
@@ -211,8 +218,8 @@ mod tests {
     struct Fixture {
         world: World,
         entity: Entity,
-        /// Frame 0 and 1 are single poses, frame 2 is a group of two 0.2 s poses.
-        clips: [Handle<VatAnimationClip>; 4],
+        /// Frames 0, 1 and 3 are single poses, frame 2 is a group of two 0.2 s poses.
+        clips: [Handle<VatAnimationClip>; 5],
     }
 
     impl Fixture {
@@ -222,7 +229,7 @@ mod tests {
             world.insert_resource(ON);
 
             let mut clip_assets = Assets::<VatAnimationClip>::default();
-            let clips = [1, 2, 3, 4].map(|row| clip_assets.add(crate::vat::pose_clip(row)));
+            let clips = [1, 2, 3, 4, 5].map(|row| clip_assets.add(crate::vat::pose_clip(row)));
             let pose =
                 |clip: usize, duration_secs| MdlPose { duration_secs, clip: clips[clip].clone() };
             let frame = |poses| MdlFrameAnim { rows: FrameRows { start: 0, end: 1 }, poses };
@@ -239,6 +246,7 @@ mod tests {
                     frame(vec![pose(0, f64::INFINITY)]),
                     frame(vec![pose(1, f64::INFINITY)]),
                     frame(vec![pose(2, 0.2), pose(3, 0.2)]),
+                    frame(vec![pose(4, f64::INFINITY)]),
                 ],
                 flags: Default::default(),
                 mesh: Handle::default(),
@@ -322,6 +330,23 @@ mod tests {
         assert_eq!(f.animator().blend_clip(), Some(&f.clips[3]));
         f.advance(0.1);
         assert!((f.blend_weight() - 0.5).abs() < 1e-3, "{}", f.blend_weight());
+    }
+
+    #[test]
+    fn rapid_frame_changes_never_go_backwards() {
+        let mut f = Fixture::new();
+        f.advance(1.);
+        f.select_frame(1);
+        f.run();
+
+        // A new frame arrives 20% into the fade to frame 1: the next fade starts from frame 1,
+        // not from frame 0, which the model was fading away from.
+        f.advance(0.02);
+        f.select_frame(3);
+        f.run();
+        assert_eq!(f.animator().current_clip(), &f.clips[1]);
+        assert_eq!(f.animator().blend_clip(), Some(&f.clips[4]));
+        assert_eq!(f.blend_weight(), 0.);
     }
 
     #[test]
