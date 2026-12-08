@@ -13,7 +13,9 @@ use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};
 use seismon_utils::QAngles;
 
 use crate::{
-    common::net::{ButtonFlags, ClientCmd, ClientMessage, ClientPayload, MessageKind, ServerMessage},
+    common::net::{
+        ButtonFlags, ClientCmd, ClientMessage, ClientPayload, MessageKind, ServerMessage,
+    },
     server::{
         SeismonServerPlugin,
         app::{ServerApp, build_server_app, insert_server_app},

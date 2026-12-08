@@ -37,7 +37,9 @@ fn server_bench_writes_a_report_that_compares_equal_to_itself() {
     let report_path = out_dir.join("e1m1.json");
 
     run(bench()
-        .args(["server", "--map", "e1m1", "--ticks", "100", "--warmup", "20", "--input", "scripted"])
+        .args([
+            "server", "--map", "e1m1", "--ticks", "100", "--warmup", "20", "--input", "scripted",
+        ])
         .arg("-d")
         .arg(base_dir())
         .arg("--out")

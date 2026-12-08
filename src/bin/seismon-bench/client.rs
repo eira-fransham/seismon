@@ -168,8 +168,7 @@ pub fn run(args: ClientArgs) -> Result<Report, String> {
         ..ClientAppConfig::new(base_dir)
     });
 
-    app.insert_resource(NoFocusPause)
-        .add_plugins(EntityCountDiagnosticsPlugin::default());
+    app.insert_resource(NoFocusPause).add_plugins(EntityCountDiagnosticsPlugin::default());
     if perf::COUNTERS_ENABLED {
         app.add_plugins(PerfCountersPlugin);
     }
@@ -182,8 +181,7 @@ pub fn run(args: ClientArgs) -> Result<Report, String> {
     }
 
     let result = Arc::new(Mutex::new(None));
-    let mut report =
-        Report::new("client", common.label(), common.game.clone(), common.map.clone());
+    let mut report = Report::new("client", common.label(), common.game.clone(), common.map.clone());
     if fixed_dt.is_some() && listen_server_mode == ListenServerKind::MultiThreaded {
         report.notes.push(
             "--fixed-dt with a multi-threaded listen server: the server still runs in real time"

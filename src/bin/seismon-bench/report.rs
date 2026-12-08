@@ -94,8 +94,7 @@ impl Report {
     }
 
     pub fn read(path: &Path) -> Result<Self, String> {
-        let text =
-            std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
@@ -209,7 +208,8 @@ pub fn compare(base: &Report, new: &Report, filter: Option<&str>, all: bool) {
         "metric", "base mean", "new mean", "change", "base p95", "new p95", "change"
     );
 
-    let names = base.metrics.keys().chain(new.metrics.keys()).collect::<std::collections::BTreeSet<_>>();
+    let names =
+        base.metrics.keys().chain(new.metrics.keys()).collect::<std::collections::BTreeSet<_>>();
     for name in names {
         if filter.is_some_and(|filter| !name.contains(filter)) {
             continue;

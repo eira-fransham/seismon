@@ -1462,7 +1462,13 @@ mod systems {
 
         let move_cmd = match scripted.0.take() {
             Some(ClientCmd::Move {
-                angles, fwd_move, side_move, up_move, button_flags, impulse, ..
+                angles,
+                fwd_move,
+                side_move,
+                up_move,
+                button_flags,
+                impulse,
+                ..
             }) => {
                 *look_angles = angles;
                 ClientCmd::Move {

@@ -25,7 +25,9 @@ use bevy_seedling::{
 };
 
 use crate::{
-    client::{SeismonClientPlugin, SeismonGameSettings, default_overlay_camera, default_world_camera},
+    client::{
+        SeismonClientPlugin, SeismonGameSettings, default_overlay_camera, default_world_camera,
+    },
     common::{Template, console::StuffCmds},
     listen::{ListenServerMode, SeismonListenServerPlugin},
 };
@@ -194,8 +196,7 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
         .add_plugins(listen_server)
         .add_systems(Startup, startup);
 
-    if single_threaded && let Some(configure_server) = &configure_server
-    {
+    if single_threaded && let Some(configure_server) = &configure_server {
         configure_server(&mut app);
     }
 

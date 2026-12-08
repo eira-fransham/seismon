@@ -173,7 +173,9 @@ impl SnapshotDump {
         protocol: Option<&'static dyn seismon::common::net::NetProtocol>,
     ) {
         let (bytes, protocol) = match (&msg.payload, protocol) {
-            (ServerPayload::Structured { protocol, buf }, _) => (buf.to_bytes(*protocol), *protocol),
+            (ServerPayload::Structured { protocol, buf }, _) => {
+                (buf.to_bytes(*protocol), *protocol)
+            }
             (ServerPayload::Encoded(bytes), Some(protocol)) => (bytes.to_vec(), protocol),
             (ServerPayload::Encoded(_), None) => return,
         };

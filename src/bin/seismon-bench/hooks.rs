@@ -37,7 +37,11 @@ impl ServerHooks {
     }
 }
 
-fn run_server_cmds(hooks: Res<ServerHooks>, servers: Query<Entity, With<Server>>, mut commands: Commands) {
+fn run_server_cmds(
+    hooks: Res<ServerHooks>,
+    servers: Query<Entity, With<Server>>,
+    mut commands: Commands,
+) {
     for server in &servers {
         for cmd in &hooks.cmds {
             match Cmd::parse(cmd) {
@@ -107,7 +111,12 @@ fn apply_player_hooks(world: &mut World, mut state: Local<HookState>) {
         if let Some(yaw) = yaw {
             // `fixangle` makes the server send the new angles to the client.
             let results = [
-                parity::set_edict_field(world, PLAYER, "angles", QcValue::Vector(Vec3::new(0., yaw, 0.))),
+                parity::set_edict_field(
+                    world,
+                    PLAYER,
+                    "angles",
+                    QcValue::Vector(Vec3::new(0., yaw, 0.)),
+                ),
                 parity::set_edict_field(world, PLAYER, "fixangle", QcValue::Float(1.)),
             ];
             for result in results {

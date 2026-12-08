@@ -194,8 +194,8 @@ impl CommonArgs {
         let scripting = if self.scripting_spans { "info" } else { "warn" };
         let detailed = if self.detailed_spans { "trace" } else { "off" };
 
-        let base = std::env::var("RUST_LOG")
-            .unwrap_or_else(|_| "info,wgpu=error,naga=warn".to_owned());
+        let base =
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=error,naga=warn".to_owned());
         format!("{base},bevy_mod_scripting={scripting},{DETAILED_SPANS_TARGET}={detailed}")
     }
 

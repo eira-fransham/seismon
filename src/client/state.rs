@@ -799,9 +799,9 @@ impl ClientState {
             #[cfg(feature = "perf-counters")]
             if !teleported
                 && transform.as_ref().is_some_and(|t| t.component == new_transform)
-                && mdl.as_ref().is_some_and(|m| {
-                    m.frame == new_settings.frame && m.skin == new_settings.skin
-                })
+                && mdl
+                    .as_ref()
+                    .is_some_and(|m| m.frame == new_settings.frame && m.skin == new_settings.skin)
             {
                 crate::perf_count!(CLIENT_ENTITY_UPDATES_UNCHANGED);
             }

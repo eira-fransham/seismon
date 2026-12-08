@@ -19,22 +19,17 @@ pub use seismon::headless::{HeadlessServer as TestApp, ServerMode};
 /// The server's tick length and snapshot interval in tests.
 pub const TICK: Duration = seismon::headless::DEFAULT_TICK;
 /// Give up if a level hasn't loaded after this many frames.
+#[allow(dead_code, reason = "Used in some configurations.")]
 pub const MAX_LOAD_FRAMES: usize = 10_000;
 
-#[allow(
-    dead_code,
-    reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
-)]
+#[allow(dead_code, reason = "Used in some configurations.")]
 pub fn build_app(quake_dir: PathBuf) -> TestApp {
     build_app_with_dirs([quake_dir])
 }
 
 /// Builds the app like [`build_app`], calling `setup` before the app is finished (e.g. to add
 /// plugins).
-#[allow(
-    dead_code,
-    reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
-)]
+#[allow(dead_code, reason = "Used in some configurations.")]
 pub fn build_app_with_setup(quake_dir: PathBuf, setup: impl FnOnce(&mut App) + 'static) -> TestApp {
     build_app_in_with_setup(server_mode(), [quake_dir], setup)
 }

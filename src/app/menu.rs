@@ -1,3 +1,4 @@
+use crate::client::menu::{Menu, MenuBodyView, MenuBuilder, MenuView};
 use bevy::{
     app::AppExit,
     ecs::{
@@ -8,7 +9,6 @@ use bevy::{
     log::warn,
 };
 use bevy_mod_commands::{Cmd, Registry, RunCmd};
-use crate::client::menu::{Menu, MenuBodyView, MenuBuilder, MenuView};
 
 pub fn build_main_menu(builder: MenuBuilder) -> anyhow::Result<Menu> {
     Ok(builder

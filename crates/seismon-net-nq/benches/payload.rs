@@ -140,7 +140,9 @@ fn bench_snapshots(c: &mut Criterion, snapshots: &Snapshots) {
         .map(|buf| ServerPayload::new(protocol, buf.clone(), false))
         .collect::<Vec<_>>();
 
-    for (name, payloads) in [("client_decode_structured", &structured), ("client_decode_encoded", &encoded)] {
+    for (name, payloads) in
+        [("client_decode_structured", &structured), ("client_decode_encoded", &encoded)]
+    {
         group.bench_function(name, |b| {
             let mut decoder = ServerCmdDecoder::new(protocol);
             let mut pending = Vec::new();
@@ -166,6 +168,9 @@ fn bench_snapshots(c: &mut Criterion, snapshots: &Snapshots) {
         .collect::<Vec<_>>();
     group.bench_function("client_clone_cmds", |b| {
         b.iter(|| {
+            // This will probably get optimised to something akin to `to_vec` anyway but we might
+            // as well keep it reasonably similar.
+            #[expect(clippy::iter_cloned_collect, reason = "Closer to the Seismon implementation")]
             for cmds in &decoded {
                 black_box(cmds.iter().cloned().collect::<Vec<_>>());
             }
