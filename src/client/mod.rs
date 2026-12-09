@@ -365,8 +365,14 @@ fn update_model_flat_lighting(
     });
 }
 
+/// A movement command that replaces the player's input for the next frame (e.g. from a
+/// benchmark script). Its `delta_time` is replaced with the frame's, and its angles also become the
+/// client's look angles.
+#[derive(Resource, Default)]
+pub struct ScriptedInput(pub Option<ClientCmd>);
+
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash, Reflect)]
-enum ClientGameState {
+pub enum ClientGameState {
     #[default]
     Disconnected,
     WaitForServer,
@@ -424,6 +430,7 @@ where
             .init_state::<SignOn>()
             .init_resource::<Conchars>()
             .init_resource::<InputHistory>()
+            .init_resource::<ScriptedInput>()
             .init_resource::<MusicPlayer>()
             .init_resource::<DemoQueue>()
             .init_asset::<Demo>()
@@ -1208,7 +1215,7 @@ mod observers {
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-struct SendInputSystems;
+pub struct SendInputSystems;
 
 fn connecting_or_in_game() -> impl SystemCondition<()> {
     resource_exists::<Connection>.and_then(
@@ -1349,6 +1356,7 @@ mod systems {
         intermission: Res<HudIntermission>,
         mut history: ResMut<InputHistory>,
         csqc_sensitivity: Option<Res<csqc::hooks::CsqcSensitivity>>,
+        mut scripted: ResMut<ScriptedInput>,
     ) -> Result<(), ClientError> {
         fn handle_input(
             registry: &Registry,
@@ -1452,16 +1460,41 @@ mod systems {
             _ => &mut dummy_look_angles,
         };
 
-        let Some(move_cmd) = handle_input(
-            registry,
-            frame_time.delta(),
-            look_angles,
-            move_vars,
-            mouse_vars,
-            mouse_delta,
-            impulse,
-        ) else {
-            return Ok(());
+        let move_cmd = match scripted.0.take() {
+            Some(ClientCmd::Move {
+                angles,
+                fwd_move,
+                side_move,
+                up_move,
+                button_flags,
+                impulse,
+                ..
+            }) => {
+                *look_angles = angles;
+                ClientCmd::Move {
+                    delta_time: frame_time.delta(),
+                    angles,
+                    fwd_move,
+                    side_move,
+                    up_move,
+                    button_flags,
+                    impulse,
+                }
+            }
+            _ => {
+                let Some(move_cmd) = handle_input(
+                    registry,
+                    frame_time.delta(),
+                    look_angles,
+                    move_vars,
+                    mouse_vars,
+                    mouse_delta,
+                    impulse,
+                ) else {
+                    return Ok(());
+                };
+                move_cmd
+            }
         };
 
         if let ClientCmd::Move {
@@ -1696,10 +1729,23 @@ mod systems {
             // Collect the server's messages every frame, even while fast-forwarding, because they
             // only live for a short while.
             if let ConnectionTarget::Server { reader, pending, decoder, .. } = &mut conn.target {
+                crate::perf_span!("decode_server_messages");
                 for ServerMessage { client_id, payload, .. } in reader.read(&server_events) {
                     // TODO: Actually use correct client id
                     if *client_id == 0 {
+                        crate::perf_count!(CLIENT_MESSAGES);
+                        #[cfg(feature = "perf-counters")]
+                        let before = pending.len();
                         payload.decode_into(decoder, pending);
+                        #[cfg(feature = "perf-counters")]
+                        {
+                            let decoded = pending.len() - before;
+                            crate::perf_count!(CLIENT_SERVER_CMDS, decoded);
+                            // Structured payloads are cloned out of the shared message.
+                            if matches!(payload, ServerPayload::Structured { .. }) {
+                                crate::perf_count!(CLIENT_CMD_CLONES, decoded);
+                            }
+                        }
                     }
                 }
             }
@@ -1746,6 +1792,8 @@ mod systems {
                 ($cmd_name:expr) => {{ debug!("TODO: {}", $cmd_name) }};
             }
 
+            crate::perf_span!("execute_server_cmds", count = server_cmds.len());
+            crate::perf_count!(CLIENT_CMD_CLONES, server_cmds.len());
             let mut server_cmds = server_cmds.read().cloned();
 
             let status = loop {

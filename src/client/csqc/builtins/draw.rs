@@ -5,8 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
-use bevy_mod_scripting_qcvm::builtin_argc;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use seismon_utils::QString;
 
 use crate::{
@@ -103,16 +102,16 @@ fn glyph_size(size: Vec3Arg) -> Vec2 {
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("precache_pic", |name: S, _flags: f32| {
-        with_vm_ctx(|ctx| {
+    ns.register("precache_pic", |call: &mut QcCall, name: S, _flags: f32| {
+        with_vm_ctx(call, |ctx| {
             // Precaching only starts the load: the images that `CSQC_Init` precaches have loaded
             // by the time the game starts (see `CsqcLoad::Initializing`).
             pic_handle(ctx.world, ctx.root, &lossy(&name));
             Ok(name)
         })
     })
-    .register("iscachedpic", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("iscachedpic", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = lossy(&name);
             let cached =
                 ctx.world.get::<CsqcPics>(ctx.root).is_some_and(|pics| pics.contains(&name))
@@ -120,8 +119,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(if cached { 1f32 } else { 0. })
         })
     })
-    .register("drawgetimagesize", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("drawgetimagesize", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let size = match pic_state(ctx.world, ctx.root, &lossy(&name)) {
                 PicState::Loaded(size) => size,
                 PicState::Missing => Vec2::ZERO,
@@ -139,9 +138,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     })
     .register(
         "drawpic",
-        |pos: Vec3Arg, name: S, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
+        |call: &mut QcCall,
+         pos: Vec3Arg,
+         name: S,
+         size: Vec3Arg,
+         rgb: Vec3Arg,
+         alpha: f32,
+         flag: f32| {
             check_draw_flag(flag);
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 // An image that hasn't loaded yet is drawn once it has.
                 if let Some(image) = pic_handle(ctx.world, ctx.root, &lossy(&name)) {
                     push(
@@ -160,7 +165,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     )
     .register(
         "drawsubpic",
-        |pos: Vec3Arg,
+        |call: &mut QcCall,
+         pos: Vec3Arg,
          size: Vec3Arg,
          name: S,
          src_pos: Vec3Arg,
@@ -169,7 +175,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          alpha: f32,
          flag: f32| {
             check_draw_flag(flag);
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 if let Some(image) = pic_handle(ctx.world, ctx.root, &lossy(&name)) {
                     push(
                         ctx.world,
@@ -187,26 +193,35 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("drawfill", |pos: Vec3Arg, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
-        check_draw_flag(flag);
-        with_vm_ctx(|ctx| {
-            push(
-                ctx.world,
-                DrawCmd::Fill {
-                    pos: Vec2::new(pos[0], pos[1]),
-                    size: Vec2::new(size[0], size[1]),
-                    color: color(rgb, alpha),
-                },
-            );
-            Ok(1.)
-        })
-    })
+    .register(
+        "drawfill",
+        |call: &mut QcCall, pos: Vec3Arg, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
+            check_draw_flag(flag);
+            with_vm_ctx(call, |ctx| {
+                push(
+                    ctx.world,
+                    DrawCmd::Fill {
+                        pos: Vec2::new(pos[0], pos[1]),
+                        size: Vec2::new(size[0], size[1]),
+                        color: color(rgb, alpha),
+                    },
+                );
+                Ok(1.)
+            })
+        },
+    )
     .register(
         "drawcharacter",
-        |pos: Vec3Arg, character: f32, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
+        |call: &mut QcCall,
+         pos: Vec3Arg,
+         character: f32,
+         size: Vec3Arg,
+         rgb: Vec3Arg,
+         alpha: f32,
+         flag: f32| {
             check_draw_flag(flag);
             let byte = character as i64 as u8;
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 if byte != 0 {
                     for cmd in string_cmds(
                         Vec2::new(pos[0], pos[1]),
@@ -225,9 +240,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     )
     .register(
         "drawrawstring",
-        |pos: Vec3Arg, text: S, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
+        |call: &mut QcCall,
+         pos: Vec3Arg,
+         text: S,
+         size: Vec3Arg,
+         rgb: Vec3Arg,
+         alpha: f32,
+         flag: f32| {
             check_draw_flag(flag);
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 for cmd in string_cmds(
                     Vec2::new(pos[0], pos[1]),
                     string(&text),
@@ -244,9 +265,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     )
     .register(
         "drawstring",
-        |pos: Vec3Arg, text: S, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
+        |call: &mut QcCall,
+         pos: Vec3Arg,
+         text: S,
+         size: Vec3Arg,
+         rgb: Vec3Arg,
+         alpha: f32,
+         flag: f32| {
             check_draw_flag(flag);
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 for cmd in string_cmds(
                     Vec2::new(pos[0], pos[1]),
                     string(&text),
@@ -261,15 +288,14 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("stringwidth", |text: S, use_colours: f32, size: Vec3Arg| {
-        let size =
-            if builtin_argc() > 2 { glyph_size(size) } else { Vec2::splat(DEFAULT_GLYPH_SIZE) };
+    .register("stringwidth", |call: &mut QcCall, text: S, use_colours: f32, size: Vec3Arg| {
+        let size = if call.argc() > 2 { glyph_size(size) } else { Vec2::splat(DEFAULT_GLYPH_SIZE) };
         let text = string(&text);
         let len = if use_colours != 0. { visible_len(text) } else { text.len() };
         len as f32 * size.x
     })
-    .register("drawsetcliparea", |x: f32, y: f32, width: f32, height: f32| {
-        with_vm_ctx(|ctx| {
+    .register("drawsetcliparea", |call: &mut QcCall, x: f32, y: f32, width: f32, height: f32| {
+        with_vm_ctx(call, |ctx| {
             push(
                 ctx.world,
                 DrawCmd::ClipArea { pos: Vec2::new(x, y), size: Vec2::new(width, height) },
@@ -277,8 +303,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("drawresetcliparea", || {
-        with_vm_ctx(|ctx| {
+    .register("drawresetcliparea", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| {
             push(ctx.world, DrawCmd::ResetClip);
             Ok(())
         })

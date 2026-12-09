@@ -8,8 +8,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::InteropError;
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
 use seismon_bsp::bsp::Bsp;
 
 use super::storage::{CsqcEdict, CsqcEdicts, CsqcFields, CsqcStorage, csqc_storage};
@@ -184,7 +183,7 @@ impl CollisionEntities for CsqcEnts {
     }
 }
 
-fn collision_error(e: CollisionError) -> InteropError {
+fn collision_error(e: CollisionError) -> anyhow::Error {
     qc_error(e)
 }
 
@@ -196,7 +195,7 @@ pub struct CsqcMoveCtx<'w> {
 
 impl<'w> CsqcMoveCtx<'w> {
     /// The movement context of the CSQC VM with worldspawn `root`.
-    pub fn new(world: &'w mut World, root: Entity) -> Result<Self, InteropError> {
+    pub fn new(world: &'w mut World, root: Entity) -> Result<Self, anyhow::Error> {
         let storage = csqc_storage(world, root).ok_or_else(|| qc_error("CSQC isn't loaded"))?;
         Ok(Self { world, storage })
     }
@@ -209,13 +208,13 @@ impl<'w> CsqcMoveCtx<'w> {
         self.storage.worldspawn()
     }
 
-    fn fields(&self, entity: Entity) -> Result<&CsqcFields, InteropError> {
+    fn fields(&self, entity: Entity) -> Result<&CsqcFields, anyhow::Error> {
         self.world
             .get::<CsqcFields>(entity)
             .ok_or_else(|| qc_error(format!("{entity} isn't a CSQC entity")))
     }
 
-    fn fields_mut(&mut self, entity: Entity) -> Result<Mut<'_, CsqcFields>, InteropError> {
+    fn fields_mut(&mut self, entity: Entity) -> Result<Mut<'_, CsqcFields>, anyhow::Error> {
         self.world
             .get_mut::<CsqcFields>(entity)
             .ok_or_else(|| qc_error(format!("{entity} isn't a CSQC entity")))
@@ -225,7 +224,7 @@ impl<'w> CsqcMoveCtx<'w> {
     pub fn with_collision<O>(
         &mut self,
         f: impl FnOnce(&mut Collision, &CsqcEnts, &mut World) -> Result<O, CollisionError>,
-    ) -> Result<Option<O>, InteropError> {
+    ) -> Result<Option<O>, anyhow::Error> {
         let root = self.root();
         let Some(CsqcCollision(mut collision)) =
             self.world.entity_mut(root).take::<CsqcCollision>()
@@ -247,7 +246,7 @@ impl<'w> CsqcMoveCtx<'w> {
         max: Vec3,
         end: Vec3,
         kind: CollideKind,
-    ) -> Result<(Trace, Option<Entity>), InteropError> {
+    ) -> Result<(Trace, Option<Entity>), anyhow::Error> {
         let Some(CsqcCollision(collision)) = self.world.get::<CsqcCollision>(self.root()) else {
             // Without a map, there's nothing to hit.
             return Ok((Trace::uninitialized(start, end), None));
@@ -258,7 +257,7 @@ impl<'w> CsqcMoveCtx<'w> {
     }
 
     /// The `self` and `other` globals, to restore after calling QuakeC.
-    fn self_other(&self) -> Result<(QcValue, QcValue), InteropError> {
+    fn self_other(&self) -> Result<(QcValue, QcValue), anyhow::Error> {
         Ok((
             self.storage.get_global_named(self.world, "self")?,
             self.storage.get_global_named(self.world, "other")?,
@@ -271,18 +270,18 @@ impl<'w> CsqcMoveCtx<'w> {
         function: ScriptFn,
         this: Entity,
         other: Entity,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let (old_self, old_other) = self.self_other()?;
         self.storage.set_global_named(self.world, "self", QcValue::Entity(this))?;
         self.storage.set_global_named(self.world, "other", QcValue::Entity(other))?;
-        let result = script::call_fn(self.world, &function, []).map(drop);
+        let result = script::call_fn(self.world, self.root(), &function, []).map(drop);
         self.storage.set_global_named(self.world, "self", old_self)?;
         self.storage.set_global_named(self.world, "other", old_other)?;
         result
     }
 
     /// Runs the touch functions of the triggers that `entity` touches (`SV_TouchLinks`).
-    pub fn touch_triggers(&mut self, entity: Entity) -> Result<(), InteropError> {
+    pub fn touch_triggers(&mut self, entity: Entity) -> Result<(), anyhow::Error> {
         let mut touched = Vec::new();
         if let Some(CsqcCollision(collision)) = self.world.get::<CsqcCollision>(self.root()) {
             collision
@@ -307,7 +306,7 @@ impl<'w> CsqcMoveCtx<'w> {
         entity: Entity,
         slot: Option<super::storage::Slot>,
         value: f32,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         self.fields_mut(entity)?.set_float(slot, value);
         Ok(())
     }
@@ -317,16 +316,16 @@ impl<'w> CsqcMoveCtx<'w> {
         entity: Entity,
         slot: Option<super::storage::Slot>,
         value: Vec3,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         self.fields_mut(entity)?.set_vec3(slot, value);
         Ok(())
     }
 }
 
 impl MoveCtx for CsqcMoveCtx<'_> {
-    type Error = InteropError;
+    type Error = anyhow::Error;
 
-    fn entity(&self, entity: Entity) -> Result<MoveEntity, InteropError> {
+    fn entity(&self, entity: Entity) -> Result<MoveEntity, anyhow::Error> {
         let fields = self.fields(entity)?;
         let hot = self.storage.hot();
         Ok(MoveEntity {
@@ -340,55 +339,55 @@ impl MoveCtx for CsqcMoveCtx<'_> {
         })
     }
 
-    fn set_origin(&mut self, entity: Entity, origin: Vec3) -> Result<(), InteropError> {
+    fn set_origin(&mut self, entity: Entity, origin: Vec3) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().origin;
         self.set_vec3(entity, slot, origin)
     }
 
-    fn set_yaw(&mut self, entity: Entity, yaw: f32) -> Result<(), InteropError> {
+    fn set_yaw(&mut self, entity: Entity, yaw: f32) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().angles;
         let mut angles = self.fields(entity)?.vec3(slot);
         angles.y = yaw;
         self.set_vec3(entity, slot, angles)
     }
 
-    fn add_flags(&mut self, entity: Entity, flags: EntityFlags) -> Result<(), InteropError> {
+    fn add_flags(&mut self, entity: Entity, flags: EntityFlags) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().flags;
         let raw = self.fields(entity)?.float(slot) as i32;
         self.set_float(entity, slot, (raw | i32::from(flags.bits())) as f32)
     }
 
-    fn remove_flags(&mut self, entity: Entity, flags: EntityFlags) -> Result<(), InteropError> {
+    fn remove_flags(&mut self, entity: Entity, flags: EntityFlags) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().flags;
         let raw = self.fields(entity)?.float(slot) as i32;
         self.set_float(entity, slot, (raw & !i32::from(flags.bits())) as f32)
     }
 
-    fn set_ground_entity(&mut self, entity: Entity, ground: Entity) -> Result<(), InteropError> {
+    fn set_ground_entity(&mut self, entity: Entity, ground: Entity) -> Result<(), anyhow::Error> {
         let (slot, root) = (self.storage.hot().groundentity, self.root());
         self.fields_mut(entity)?.set_entity(slot, Some(ground), root);
         Ok(())
     }
 
-    fn ideal_yaw(&self, entity: Entity) -> Result<f32, InteropError> {
+    fn ideal_yaw(&self, entity: Entity) -> Result<f32, anyhow::Error> {
         Ok(self.fields(entity)?.float(self.storage.hot().ideal_yaw))
     }
 
-    fn set_ideal_yaw(&mut self, entity: Entity, yaw: f32) -> Result<(), InteropError> {
+    fn set_ideal_yaw(&mut self, entity: Entity, yaw: f32) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().ideal_yaw;
         self.set_float(entity, slot, yaw)
     }
 
-    fn yaw_speed(&self, entity: Entity) -> Result<f32, InteropError> {
+    fn yaw_speed(&self, entity: Entity) -> Result<f32, anyhow::Error> {
         Ok(self.fields(entity)?.float(self.storage.hot().yaw_speed))
     }
 
-    fn enemy(&self, entity: Entity) -> Result<Entity, InteropError> {
+    fn enemy(&self, entity: Entity) -> Result<Entity, anyhow::Error> {
         let root = self.root();
         Ok(self.fields(entity)?.entity(self.storage.hot().enemy, root).unwrap_or(root))
     }
 
-    fn goal_entity(&self, entity: Entity) -> Result<Entity, InteropError> {
+    fn goal_entity(&self, entity: Entity) -> Result<Entity, anyhow::Error> {
         let root = self.root();
         Ok(self.fields(entity)?.entity(self.storage.hot().goalentity, root).unwrap_or(root))
     }
@@ -401,7 +400,7 @@ impl MoveCtx for CsqcMoveCtx<'_> {
         max: Vec3,
         end: Vec3,
         kind: CollideKind,
-    ) -> Result<(Trace, Option<Entity>), InteropError> {
+    ) -> Result<(Trace, Option<Entity>), anyhow::Error> {
         self.trace_move(Some(entity), start, min, max, end, kind)
     }
 
@@ -411,7 +410,7 @@ impl MoveCtx for CsqcMoveCtx<'_> {
             .map_or(BspLeafContents::Empty, |CsqcCollision(c)| c.contents_at_point(point))
     }
 
-    fn link(&mut self, entity: Entity, touch_triggers: bool) -> Result<(), InteropError> {
+    fn link(&mut self, entity: Entity, touch_triggers: bool) -> Result<(), anyhow::Error> {
         self.with_collision(|collision, ents, world| collision.link_entity(ents, world, entity))?;
         if touch_triggers {
             self.touch_triggers(entity)?;
@@ -423,7 +422,7 @@ impl MoveCtx for CsqcMoveCtx<'_> {
         self.root()
     }
 
-    fn max_step(&self) -> Result<f32, InteropError> {
+    fn max_step(&self) -> Result<f32, anyhow::Error> {
         Ok(super::client_registry(self.world)
             .and_then(|r| r.read_cvar::<f32>("sv_stepheight").ok())
             .unwrap_or(DEFAULT_MAX_STEP))
@@ -439,20 +438,20 @@ impl MoveCtx for CsqcMoveCtx<'_> {
 }
 
 impl PlayerCtx for CsqcMoveCtx<'_> {
-    fn velocity(&self, entity: Entity) -> Result<Vec3, InteropError> {
+    fn velocity(&self, entity: Entity) -> Result<Vec3, anyhow::Error> {
         Ok(self.fields(entity)?.vec3(self.storage.hot().velocity))
     }
 
-    fn set_velocity(&mut self, entity: Entity, velocity: Vec3) -> Result<(), InteropError> {
+    fn set_velocity(&mut self, entity: Entity, velocity: Vec3) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().velocity;
         self.set_vec3(entity, slot, velocity)
     }
 
-    fn water_level(&self, entity: Entity) -> Result<f32, InteropError> {
+    fn water_level(&self, entity: Entity) -> Result<f32, anyhow::Error> {
         Ok(self.fields(entity)?.float(self.storage.hot().waterlevel))
     }
 
-    fn set_water(&mut self, entity: Entity, level: f32, kind: f32) -> Result<(), InteropError> {
+    fn set_water(&mut self, entity: Entity, level: f32, kind: f32) -> Result<(), anyhow::Error> {
         let hot = self.storage.hot().clone();
         let mut fields = self.fields_mut(entity)?;
         fields.set_float(hot.waterlevel, level);
@@ -460,29 +459,29 @@ impl PlayerCtx for CsqcMoveCtx<'_> {
         Ok(())
     }
 
-    fn view_ofs(&self, entity: Entity) -> Result<Vec3, InteropError> {
+    fn view_ofs(&self, entity: Entity) -> Result<Vec3, anyhow::Error> {
         Ok(self.fields(entity)?.vec3(self.storage.hot().view_ofs))
     }
 
-    fn v_angle(&self, entity: Entity) -> Result<Vec3, InteropError> {
+    fn v_angle(&self, entity: Entity) -> Result<Vec3, anyhow::Error> {
         Ok(self.fields(entity)?.vec3(self.storage.hot().v_angle))
     }
 
-    fn old_origin(&self, entity: Entity) -> Result<Vec3, InteropError> {
+    fn old_origin(&self, entity: Entity) -> Result<Vec3, anyhow::Error> {
         Ok(self.fields(entity)?.vec3(self.storage.hot().oldorigin))
     }
 
-    fn set_old_origin(&mut self, entity: Entity, origin: Vec3) -> Result<(), InteropError> {
+    fn set_old_origin(&mut self, entity: Entity, origin: Vec3) -> Result<(), anyhow::Error> {
         let slot = self.storage.hot().oldorigin;
         self.set_vec3(entity, slot, origin)
     }
 
-    fn solid(&self, entity: Entity) -> Result<EntitySolid, InteropError> {
+    fn solid(&self, entity: Entity) -> Result<EntitySolid, anyhow::Error> {
         let ent = self.ents().get(self.world, entity).map_err(collision_error)?;
         ent.solid().map_err(qc_error)
     }
 
-    fn move_kind(&self, entity: Entity) -> Result<MoveKind, InteropError> {
+    fn move_kind(&self, entity: Entity) -> Result<MoveKind, anyhow::Error> {
         let ent = self.ents().get(self.world, entity).map_err(collision_error)?;
         ent.move_kind().map_err(qc_error)
     }
@@ -491,14 +490,14 @@ impl PlayerCtx for CsqcMoveCtx<'_> {
         self.world.get::<CsqcEdict>(entity).is_some()
     }
 
-    fn is_stuck(&self, entity: Entity) -> Result<bool, InteropError> {
+    fn is_stuck(&self, entity: Entity) -> Result<bool, anyhow::Error> {
         let ent = self.entity(entity)?;
         let (trace, _) =
             self.trace(entity, ent.origin, ent.mins, ent.maxs, ent.origin, CollideKind::Normal)?;
         Ok(trace.start_solid())
     }
 
-    fn impact(&mut self, a: Entity, b: Entity) -> Result<(), InteropError> {
+    fn impact(&mut self, a: Entity, b: Entity) -> Result<(), anyhow::Error> {
         // `SV_Impact`: each entity touches the other, if it has a touch function and is solid.
         let touch = self.storage.hot().touch;
         for (this, other) in [(a, b), (b, a)] {
@@ -516,7 +515,7 @@ impl PlayerCtx for CsqcMoveCtx<'_> {
         Ok(())
     }
 
-    fn hit_without_entity(&self, entity: Entity) -> InteropError {
+    fn hit_without_entity(&self, entity: Entity) -> anyhow::Error {
         qc_error(format!("fly_move: trace for {entity} hit a surface but no entity"))
     }
 }

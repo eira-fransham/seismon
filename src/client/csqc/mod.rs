@@ -18,7 +18,7 @@
 //! [`storage`]). Its entities belong to its worldspawn (see [`QcOwnedBy`]), so they're separate
 //! from the server's even on a listen server.
 //!
-//! [`QcOwnedBy`]: bevy_mod_scripting_qcvm::QcOwnedBy
+//! [`QcOwnedBy`]: bevy_qcvm_scripting::QcOwnedBy
 
 pub mod builtins;
 pub mod draw;
@@ -33,13 +33,10 @@ pub mod stubs;
 
 use bevy::prelude::*;
 use bevy_mod_commands::Registry;
-use bevy_mod_scripting::{
-    asset::ScriptAsset,
-    bindings::{NamespaceBuilder, ScriptValue},
-};
-use bevy_mod_scripting_qcvm::{
-    QcEntity, QcVmConfig,
-    qcvm::{MissingArguments, VmOptions},
+use bevy_qcvm_scripting::NamespaceBuilder;
+use bevy_qcvm_scripting::{
+    QcEntity, QcProgs, QcVmConfig,
+    qcvm::{self, Backend, MissingArguments, VmOptions},
 };
 use qcvm_defs_csqc::{CSQC_API_VERSION, entry_points};
 
@@ -55,8 +52,9 @@ use crate::{
     },
     common::{
         qc::{
-            CsqcBuiltins, QcStorage, QcValue, add_core_plugin, core_builtins::core_builtins,
-            ext::add_shared_extensions, extension::SeismonExtensionPlugin,
+            CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
+            core_builtins::core_builtins, ext::add_shared_extensions,
+            extension::SeismonExtensionPlugin,
         },
         script::{self, ScriptSchema},
     },
@@ -99,7 +97,7 @@ pub struct Csqc {
 #[derive(Resource, Debug)]
 pub enum CsqcLoad {
     /// Waiting for the asset.
-    Pending(Handle<ScriptAsset>),
+    Pending(Handle<QcProgs>),
     /// Waiting for the VM to load.
     Attaching {
         worldspawn: Entity,
@@ -115,7 +113,7 @@ pub enum CsqcLoad {
 }
 
 /// How many frames to wait for the VM to load after attaching `csprogs.dat`, before giving up.
-/// `bevy_mod_scripting` reports why if it fails to load.
+/// `bevy_qcvm_scripting` reports why if it fails to load.
 const MAX_ATTACH_FRAMES: u32 = 60;
 
 /// The globals that the engine reads and writes that aren't in the defs (`progdefs.q1`): engine
@@ -146,6 +144,13 @@ pub fn vm_config() -> QcVmConfig {
         .with_options(VmOptions {
             // As for the server's VM: QuakeC compilers allow calls with missing arguments.
             missing_arguments: MissingArguments::Stale,
+            max_statements: QC_MAX_STATEMENTS,
+            backend: Backend::Jit,
+            // Fields and globals are plain component data that only builtins and the engine
+            // change, so they can be cached between builtin calls (see `QcStorageImpl`).
+            cache_host_access: true,
+            // Builtins are registered before any VM loads.
+            cache_builtins: true,
         })
         .with_host_globals(HOST_GLOBALS)
 }
@@ -182,7 +187,7 @@ pub fn register_builtins(app: &mut App) {
 ///
 /// If the call fails, CSQC is shut down (so the engine draws everything again) and this returns
 /// `None`.
-pub fn call_entry(world: &mut World, name: &str, args: Vec<QcValue>) -> Option<ScriptValue> {
+pub fn call_entry(world: &mut World, name: &str, args: Vec<QcValue>) -> Option<qcvm::Value> {
     let root = world.get_resource::<Csqc>()?.worldspawn;
     match script::call_named(world, root, name, args) {
         Ok(ret) => ret,
@@ -287,14 +292,14 @@ pub fn advance_csqc_load(world: &mut World) {
                 return;
             }
 
-            let Some(asset) = world.resource::<Assets<ScriptAsset>>().get(&handle) else {
+            let Some(asset) = world.resource::<Assets<QcProgs>>().get(&handle) else {
                 return;
             };
 
             // Check the CRC here so that the error is clear, as scripts that fail to load are
             // only logged.
             let expected = qcvm_defs_csqc::Csqc::CRC;
-            match script::qc::progs_crc(&asset.content) {
+            match script::qc::progs_crc(&asset.bytes) {
                 Some(crc) if crc == expected => {}
                 crc => {
                     warn!(
@@ -653,8 +658,7 @@ impl Plugin for CsqcPlugin {
 mod tests {
     use std::any::TypeId;
 
-    use bevy_mod_scripting::bindings::AppScriptFunctionRegistry;
-    use bevy_mod_scripting_qcvm::qcvm::{BuiltinAddress as _, strum::VariantArray as _};
+    use bevy_qcvm_scripting::qcvm::{BuiltinAddress as _, strum::VariantArray as _};
 
     use super::*;
     use crate::common::qc::{SsqcBuiltins, core_builtins::CORE_BUILTINS};
@@ -694,12 +698,10 @@ mod tests {
         assert_eq!(CsqcMode::detect(defines(&["CSQC_Init", "CSQC_InputEvent"])), None);
     }
 
+    use bevy_qcvm_scripting::QcBuiltinRegistry;
+
     fn registered(world: &World, namespace: TypeId, name: &str) -> bool {
-        world
-            .resource::<AppScriptFunctionRegistry>()
-            .read()
-            .get_function(namespace, name.to_owned())
-            .is_ok()
+        world.resource::<QcBuiltinRegistry>().get_by_id(namespace, name).is_some()
     }
 
     #[test]
@@ -727,11 +729,8 @@ mod tests {
         let ext = crate::common::qc::ext::ext_builtin_names();
         let shared = CORE_BUILTINS.iter().copied().chain(ext.iter().map(String::as_str));
         // Every builtin is registered once: there are exactly as many as in the core set.
-        let csqc_count = world
-            .resource::<AppScriptFunctionRegistry>()
-            .read()
-            .iter_type(TypeId::of::<CsqcBuiltins>())
-            .count();
+        let csqc_count =
+            world.resource::<QcBuiltinRegistry>().iter_namespace::<CsqcBuiltins>().len();
         assert_eq!(csqc_count, 289);
 
         for name in shared {

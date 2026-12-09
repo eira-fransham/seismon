@@ -235,15 +235,21 @@ fn forward_to_local_server(
     }
 }
 
+/// If this resource exists, the listen server isn't paused while the game is in the background,
+/// e.g. so that benchmarks keep running whatever the input focus is.
+#[derive(Resource, Default)]
+pub struct NoFocusPause;
+
 /// Pauses the listen server while the game is in the background (i.e. the console or menu is
 /// open), like Quake's single-player games. The server only pauses while the local client is its
 /// only client.
 fn pause_local_server(
     focus: Res<State<InputFocus>>,
+    no_focus_pause: Option<Res<NoFocusPause>>,
     clients: Query<&LocalClientOf>,
     mut requests: MessageWriter<LocalClientRequest>,
 ) {
-    let paused = *focus.get() != InputFocus::Game;
+    let paused = no_focus_pause.is_none() && *focus.get() != InputFocus::Game;
     requests.write_batch(clients.iter().map(|&LocalClientOf(server)| {
         LocalClientRequest::SetPaused { server, client_id: LOCAL_CLIENT_ID, paused }
     }));

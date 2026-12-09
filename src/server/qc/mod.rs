@@ -1,9 +1,9 @@
-//! Running the server's QuakeC (`progs.dat`) with `bevy_mod_scripting_qcvm`.
+//! Running the server's QuakeC (`progs.dat`) with `bevy_qcvm_scripting`.
 //!
 //! QuakeC entities are Bevy entities with the components in [`fields`], and the globals defined by
 //! `progdefs.h` are in [`globals::QcGlobals`] on worldspawn. QuakeC accesses them through
-//! `bevy_mod_scripting`'s magic `get`/`set` functions (see [`crate::common::qc::storage`]), which
-//! use [`ServerQcStorage`] for the server's VM.
+//! [`VmStorage`](crate::common::qc::VmStorage), which uses [`ServerQcStorage`] for the server's
+//! VM.
 
 pub mod builtins;
 pub mod edict;
@@ -13,19 +13,19 @@ pub mod globals;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::InteropError;
-pub use bevy_mod_scripting_qcvm::QcScriptingPlugin;
-use bevy_mod_scripting_qcvm::{
-    QcVmConfig, RemovedEntities,
-    qcvm::{MissingArguments, VmOptions},
+pub use bevy_qcvm_scripting::QcScriptingPlugin;
+use bevy_qcvm_scripting::{
+    QcVmConfig, QcVmInstance, RemovedEntities,
+    qcvm::{Backend, MissingArguments, VmOptions},
 };
 
 pub use crate::common::qc::is_storable;
 use crate::common::{
     qc::{
-        QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
+        QC_MAX_STATEMENTS, QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
         ext::add_shared_extensions,
         extension::SeismonExtensionPlugin,
+        qc_error,
         storage::{self, QcHandle},
     },
     script::{self, ScriptFn},
@@ -43,7 +43,11 @@ use super::{ServerCtx, error::ServerError, rng::ServerRng};
 /// This is used for every call from the server into the script by function value, including from
 /// inside builtins (e.g. touch functions run by `walkmove`).
 pub fn call_fn(world: &mut World, function: &ScriptFn) -> Result<(), ServerError> {
-    script::call_fn(world, function, [])?;
+    let root = world
+        .get_resource::<QcTables>()
+        .map(|tables| tables.worldspawn)
+        .ok_or_else(|| qc_error("No level is loaded"))?;
+    script::call_fn(world, root, function, [])?;
     Ok(())
 }
 
@@ -56,24 +60,13 @@ pub fn call_named(world: &mut World, name: &str) -> Result<bool, ServerError> {
     Ok(script::call_named(world, root, name, [])?.is_some())
 }
 
-/// The level's QuakeC VM, as loaded by `bevy_mod_scripting`.
+/// The level's QuakeC VM.
 ///
 /// Only code that needs the VM's own state (e.g. the globals that the `progs.dat` defines for
 /// itself) should use this: everything else should go through the language-agnostic APIs in
 /// [`crate::common::script`].
-pub fn level_vm(world: &World, tables: &QcTables) -> Option<bevy_mod_scripting_qcvm::QcVmContext> {
-    use bevy_mod_scripting::{
-        core::script::{ScriptComponent, ScriptContexts},
-        script::ScriptAttachment,
-    };
-
-    let root = tables.worldspawn;
-    let progs = world.get::<ScriptComponent>(root)?.first()?.clone();
-    let attachment = ScriptAttachment::EntityScript(root, progs);
-    let contexts = world.get_resource::<ScriptContexts<QcScriptingPlugin>>()?.read();
-    let context = contexts.get_context(&attachment)?;
-    let vm = context.as_loaded()?.lock().clone();
-    Some(vm)
+pub fn level_vm(world: &World, tables: &QcTables) -> Option<QcVmInstance> {
+    world.get::<QcVmInstance>(tables.worldspawn).cloned()
 }
 
 /// The configuration of the server's VM, for the worldspawn that `progs.dat` is attached to.
@@ -83,6 +76,13 @@ pub fn vm_config() -> QcVmConfig {
             // `id1/progs.dat` relies on stale parameters: `ogre_smash12` calls `ai_charge()`
             // without its argument, so it gets whatever the last call left in `OFS_PARM0`.
             missing_arguments: MissingArguments::Stale,
+            max_statements: QC_MAX_STATEMENTS,
+            backend: Backend::Jit,
+            // Fields and globals are plain component data that only builtins and the engine
+            // change, so they can be cached between builtin calls (see `QcStorageImpl`).
+            cache_host_access: true,
+            // Builtins are registered before any VM loads.
+            cache_builtins: true,
         })
         // `remove` despawns entities, but QuakeC can still have them in fields and globals. In
         // Quake they are freed edicts, which read as zero, rather than errors.
@@ -95,20 +95,18 @@ pub fn server_storage() -> QcStorage {
     QcStorage(Arc::new(ServerQcStorage))
 }
 
-fn field_error(error: FieldError) -> InteropError {
+fn field_error(error: FieldError) -> anyhow::Error {
     match error {
         FieldError::NoSuchField { name } => storage::no_such_field(&name),
-        other => InteropError::external_boxed(other.to_string().into()),
+        other => anyhow::format_err!("{}", other.to_string()),
     }
 }
 
-fn tables(world: &World) -> Result<&QcTables, InteropError> {
-    world
-        .get_resource::<QcTables>()
-        .ok_or_else(|| InteropError::external_boxed("No level is loaded".into()))
+fn tables(world: &World) -> Result<&QcTables, anyhow::Error> {
+    world.get_resource::<QcTables>().ok_or_else(|| anyhow::format_err!("No level is loaded"))
 }
 
-fn server_error(error: ServerError) -> InteropError {
+fn server_error(error: ServerError) -> anyhow::Error {
     builtins::to_interop(error)
 }
 
@@ -133,7 +131,7 @@ impl QcStorageImpl for ServerQcStorage {
         world: &World,
         entity: Entity,
         field: QcHandle,
-    ) -> Result<QcValue, InteropError> {
+    ) -> Result<QcValue, anyhow::Error> {
         tables(world)?.fields.get_by(world, entity, field).map_err(field_error)
     }
 
@@ -143,12 +141,12 @@ impl QcStorageImpl for ServerQcStorage {
         entity: Entity,
         field: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let fields = tables(world)?.fields.clone();
         fields.set_by(world, entity, field, value).map_err(field_error)
     }
 
-    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, InteropError> {
+    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, anyhow::Error> {
         let tables = tables(world)?;
         tables.globals.get_by(world, tables.worldspawn, global).map_err(field_error)
     }
@@ -158,7 +156,7 @@ impl QcStorageImpl for ServerQcStorage {
         world: &mut World,
         global: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let tables = tables(world)?;
         let (globals, worldspawn) = (tables.globals.clone(), tables.worldspawn);
         globals.set_by(world, worldspawn, global, value).map_err(field_error)
@@ -180,11 +178,11 @@ impl QcStorageImpl for ServerQcStorage {
             .map(|(edict, entity)| (edict as usize, entity))
     }
 
-    fn spawn(&self, world: &mut World) -> Result<Entity, InteropError> {
+    fn spawn(&self, world: &mut World) -> Result<Entity, anyhow::Error> {
         ServerCtx::new(world).spawn_entity().map_err(server_error)
     }
 
-    fn free(&self, world: &mut World, entity: Entity) -> Result<(), InteropError> {
+    fn free(&self, world: &mut World, entity: Entity) -> Result<(), anyhow::Error> {
         ServerCtx::new(world).free(entity).map_err(server_error)
     }
 
@@ -197,7 +195,7 @@ impl QcStorageImpl for ServerQcStorage {
     }
 }
 
-/// Sets up `bevy_mod_scripting` to run the server's QuakeC.
+/// Sets up `bevy_qcvm_scripting` to run the server's QuakeC.
 pub fn build(app: &mut App) {
     add_core_plugin(app);
     register_builtins(app);
@@ -245,6 +243,10 @@ pub fn format_value(world: &World, value: &QcValue) -> String {
             },
         },
         QcValue::Function(f) if f.is_null() => "null".to_owned(),
-        QcValue::Function(f) => format!("{}()", f.name()),
+        QcValue::Function(f) => {
+            let root = world.get_resource::<QcTables>().map(|tables| tables.worldspawn);
+            let name = root.map(|root| script::function_name(world, root, f)).unwrap_or_default();
+            format!("{name}()")
+        }
     }
 }

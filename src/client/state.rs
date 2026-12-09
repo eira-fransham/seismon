@@ -323,6 +323,8 @@ impl ClientState {
     /// Calls `disable` for each entity which hasn't been marked alive since the last call and
     /// isn't disabled already, and starts a new frame.
     pub fn disable_dead_entities(&mut self, disable: impl FnMut(Entity)) {
+        crate::perf_span!("disable_dead_entities");
+        crate::perf_count!(CLIENT_DEAD_ENTITY_SCANS);
         disable_dead(
             &self.server_entity_to_client_entity,
             self.view,
@@ -733,6 +735,9 @@ impl ClientState {
             return;
         };
 
+        crate::perf_span!("apply_entity_updates", count = updates.len());
+        crate::perf_count!(CLIENT_UPDATE_BATCHES);
+        crate::perf_count!(CLIENT_ENTITY_UPDATES, updates.len());
         for update in updates {
             state.update_entity(update, msg_time, &mut commands, &mut existing_entities);
         }
@@ -790,6 +795,17 @@ impl ClientState {
             }
 
             let new_settings = MdlSettings { frame: full.frame_id, skin: full.skin_id };
+
+            #[cfg(feature = "perf-counters")]
+            if !teleported
+                && transform.as_ref().is_some_and(|t| t.component == new_transform)
+                && mdl
+                    .as_ref()
+                    .is_some_and(|m| m.frame == new_settings.frame && m.skin == new_settings.skin)
+            {
+                crate::perf_count!(CLIENT_ENTITY_UPDATES_UNCHANGED);
+            }
+
             if let Some(mut mdl) = mdl {
                 write_if_neq!(mdl.frame, new_settings.frame);
                 write_if_neq!(mdl.skin, new_settings.skin);

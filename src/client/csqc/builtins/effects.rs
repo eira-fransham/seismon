@@ -6,8 +6,7 @@
 //! so `particleeffectnum` only knows FTEQW's names for those ([`EFFECTS`]).
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{InteropError, NamespaceBuilder};
-use bevy_mod_scripting_qcvm::builtin_argc;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::{
     client::{
@@ -22,7 +21,6 @@ use crate::{
         net::{BeamEntityKind, PointEntityKind, TempEntity},
         qc::{
             QcVmCtx,
-            storage::ref_entity,
             stub::{Ent, S, Vec3Arg, string},
             with_vm_ctx,
         },
@@ -135,8 +133,12 @@ fn temp_entity(ctx: &mut QcVmCtx<'_>, temp_entity: TempEntity, owner: Entity) {
 }
 
 /// A point temp entity builtin (`te_spike` etc.).
-fn point(kind: PointEntityKind, origin: Vec3Arg) -> Result<(), InteropError> {
-    with_vm_ctx(|ctx| {
+fn point(
+    call: &mut QcCall<'_>,
+    kind: PointEntityKind,
+    origin: Vec3Arg,
+) -> Result<(), anyhow::Error> {
+    with_vm_ctx(call, |ctx| {
         let root = ctx.root;
         temp_entity(ctx, TempEntity::Point { kind, origin: origin.into() }, root);
         Ok(())
@@ -145,13 +147,13 @@ fn point(kind: PointEntityKind, origin: Vec3Arg) -> Result<(), InteropError> {
 
 /// A beam temp entity builtin (`te_lightning1` etc.), whose beam belongs to `owner`.
 fn beam(
+    call: &mut QcCall<'_>,
     kind: BeamEntityKind,
     owner: Ent,
     start: Vec3Arg,
     end: Vec3Arg,
-) -> Result<(), InteropError> {
-    with_vm_ctx(|ctx| {
-        let owner = ref_entity(&owner)?;
+) -> Result<(), anyhow::Error> {
+    with_vm_ctx(call, |ctx| {
         let beam = TempEntity::Beam { kind, entity_id: 0, start: start.into(), end: end.into() };
         temp_entity(ctx, beam, owner);
         Ok(())
@@ -159,36 +161,53 @@ fn beam(
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("particle", |origin: Vec3Arg, direction: Vec3Arg, color: f32, count: f32| {
-        with_vm_ctx(|ctx| {
-            let event = ParticleEvent::from_particle_cmd(
-                origin.into(),
-                direction.into(),
-                count.clamp(0., 255.) as u8,
-                color as u8,
-            );
-            ctx.world.write_message(event);
-            Ok(())
-        })
-    })
-    .register("te_gunshot", |origin: Vec3Arg, count: f32| {
-        let count = if builtin_argc() > 1 { count } else { 1. };
-        with_vm_ctx(|ctx| {
+    ns.register(
+        "particle",
+        |call: &mut QcCall, origin: Vec3Arg, direction: Vec3Arg, color: f32, count: f32| {
+            with_vm_ctx(call, |ctx| {
+                let event = ParticleEvent::from_particle_cmd(
+                    origin.into(),
+                    direction.into(),
+                    count.clamp(0., 255.) as u8,
+                    color as u8,
+                );
+                ctx.world.write_message(event);
+                Ok(())
+            })
+        },
+    )
+    .register("te_gunshot", |call: &mut QcCall, origin: Vec3Arg, count: f32| {
+        let count = if call.argc() > 1 { count } else { 1. };
+        with_vm_ctx(call, |ctx| {
             let event = point_particles(PointEffect::Gunshot, origin.into(), Vec3::ZERO, count);
             ctx.world.write_message(event);
             Ok(())
         })
     })
-    .register("te_spike", |o: Vec3Arg| point(PointEntityKind::Spike, o))
-    .register("te_superspike", |o: Vec3Arg| point(PointEntityKind::SuperSpike, o))
-    .register("te_explosion", |o: Vec3Arg| point(PointEntityKind::Explosion, o))
-    .register("te_tarexplosion", |o: Vec3Arg| point(PointEntityKind::TarExplosion, o))
-    .register("te_wizspike", |o: Vec3Arg| point(PointEntityKind::WizSpike, o))
-    .register("te_knightspike", |o: Vec3Arg| point(PointEntityKind::KnightSpike, o))
-    .register("te_lavasplash", |o: Vec3Arg| point(PointEntityKind::LavaSplash, o))
-    .register("te_teleport", |o: Vec3Arg| point(PointEntityKind::Teleport, o))
-    .register("te_explosion2", |origin: Vec3Arg, color: f32, color_len: f32| {
-        with_vm_ctx(|ctx| {
+    .register("te_spike", |call: &mut QcCall, o: Vec3Arg| point(call, PointEntityKind::Spike, o))
+    .register("te_superspike", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::SuperSpike, o)
+    })
+    .register("te_explosion", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::Explosion, o)
+    })
+    .register("te_tarexplosion", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::TarExplosion, o)
+    })
+    .register("te_wizspike", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::WizSpike, o)
+    })
+    .register("te_knightspike", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::KnightSpike, o)
+    })
+    .register("te_lavasplash", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::LavaSplash, o)
+    })
+    .register("te_teleport", |call: &mut QcCall, o: Vec3Arg| {
+        point(call, PointEntityKind::Teleport, o)
+    })
+    .register("te_explosion2", |call: &mut QcCall, origin: Vec3Arg, color: f32, color_len: f32| {
+        with_vm_ctx(call, |ctx| {
             let kind = PointEntityKind::ColorExplosion {
                 color_start: color as u32,
                 color_len: color_len as u32,
@@ -198,54 +217,62 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("te_lightning1", |e: Ent, a: Vec3Arg, b: Vec3Arg| {
-        beam(BeamEntityKind::Lightning { model_id: 1 }, e, a, b)
+    .register("te_lightning1", |call: &mut QcCall, e: Ent, a: Vec3Arg, b: Vec3Arg| {
+        beam(call, BeamEntityKind::Lightning { model_id: 1 }, e, a, b)
     })
-    .register("te_lightning2", |e: Ent, a: Vec3Arg, b: Vec3Arg| {
-        beam(BeamEntityKind::Lightning { model_id: 2 }, e, a, b)
+    .register("te_lightning2", |call: &mut QcCall, e: Ent, a: Vec3Arg, b: Vec3Arg| {
+        beam(call, BeamEntityKind::Lightning { model_id: 2 }, e, a, b)
     })
-    .register("te_lightning3", |e: Ent, a: Vec3Arg, b: Vec3Arg| {
-        beam(BeamEntityKind::Lightning { model_id: 3 }, e, a, b)
+    .register("te_lightning3", |call: &mut QcCall, e: Ent, a: Vec3Arg, b: Vec3Arg| {
+        beam(call, BeamEntityKind::Lightning { model_id: 3 }, e, a, b)
     })
-    .register("te_beam", |e: Ent, a: Vec3Arg, b: Vec3Arg| beam(BeamEntityKind::Grapple, e, a, b))
+    .register("te_beam", |call: &mut QcCall, e: Ent, a: Vec3Arg, b: Vec3Arg| {
+        beam(call, BeamEntityKind::Grapple, e, a, b)
+    })
     .register("particleeffectnum", |name: S| effect_number(&String::from_utf8_lossy(string(&name))))
-    .register("pointparticles", |number: f32, origin: Vec3Arg, direction: Vec3Arg, count: f32| {
-        let argc = builtin_argc();
-        let direction = if argc > 2 { Vec3::from(direction) } else { Vec3::ZERO };
-        let count = if argc > 3 { count } else { 1. };
-        with_vm_ctx(|ctx| {
-            match effect(number) {
-                Some(CsqcEffect::Point(effect)) => {
-                    let event = point_particles(effect, origin.into(), direction, count);
-                    ctx.world.write_message(event);
+    .register(
+        "pointparticles",
+        |call: &mut QcCall, number: f32, origin: Vec3Arg, direction: Vec3Arg, count: f32| {
+            let argc = call.argc();
+            let direction = if argc > 2 { Vec3::from(direction) } else { Vec3::ZERO };
+            let count = if argc > 3 { count } else { 1. };
+            with_vm_ctx(call, |ctx| {
+                match effect(number) {
+                    Some(CsqcEffect::Point(effect)) => {
+                        let event = point_particles(effect, origin.into(), direction, count);
+                        ctx.world.write_message(event);
+                    }
+                    Some(CsqcEffect::Trail(_)) => {
+                        warn_once!("pointparticles: trails can't be drawn at a point");
+                    }
+                    None => warn_once!("pointparticles: no such effect {number}"),
                 }
-                Some(CsqcEffect::Trail(_)) => {
-                    warn_once!("pointparticles: trails can't be drawn at a point");
+                Ok(())
+            })
+        },
+    )
+    .register(
+        "trailparticles",
+        |call: &mut QcCall, number: f32, _entity: Ent, start: Vec3Arg, end: Vec3Arg| {
+            with_vm_ctx(call, |ctx| {
+                match effect(number) {
+                    Some(CsqcEffect::Trail(kind)) => {
+                        ctx.world.write_message(TrailEvent {
+                            kind,
+                            start: start.into(),
+                            end: end.into(),
+                        });
+                    }
+                    Some(CsqcEffect::Point(effect)) => {
+                        let event = point_particles(effect, end.into(), Vec3::ZERO, 1.);
+                        ctx.world.write_message(event);
+                    }
+                    None => warn_once!("trailparticles: no such effect {number}"),
                 }
-                None => warn_once!("pointparticles: no such effect {number}"),
-            }
-            Ok(())
-        })
-    })
-    .register("trailparticles", |number: f32, _entity: Ent, start: Vec3Arg, end: Vec3Arg| {
-        with_vm_ctx(|ctx| {
-            match effect(number) {
-                Some(CsqcEffect::Trail(kind)) => {
-                    ctx.world.write_message(TrailEvent {
-                        kind,
-                        start: start.into(),
-                        end: end.into(),
-                    });
-                }
-                Some(CsqcEffect::Point(effect)) => {
-                    let event = point_particles(effect, end.into(), Vec3::ZERO, 1.);
-                    ctx.world.write_message(event);
-                }
-                None => warn_once!("trailparticles: no such effect {number}"),
-            }
-            Ok(())
-        })
-    });
+                Ok(())
+            })
+        },
+    );
 }
 
 #[cfg(test)]

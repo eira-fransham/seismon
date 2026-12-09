@@ -93,6 +93,11 @@ impl ServerMessageBuf {
         self.segments.is_empty()
     }
 
+    /// The number of segments: structured commands, and runs of raw bytes.
+    pub fn len(&self) -> usize {
+        self.segments.len()
+    }
+
     /// Empties the buffer, keeping its allocations.
     pub fn clear(&mut self) {
         self.raw.clear();

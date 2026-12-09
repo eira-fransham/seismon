@@ -134,13 +134,32 @@ impl ServerClock {
 }
 
 /// Runs [`ServerPreTick`] then [`ServerTick`] once per due tick.
+#[cfg_attr(
+    not(feature = "trace"),
+    allow(unused_variables, unused_assignments, reason = "`n` is only used by spans")
+)]
 pub fn run_server_ticks(world: &mut World) {
     let delta = world.resource::<Time<Real>>().delta();
     world.resource_mut::<ServerClock>().accumulate(delta);
 
+    let mut n = 0u32;
     while world.resource_mut::<ServerClock>().expend() {
-        world.run_schedule(ServerPreTick);
-        world.run_schedule(ServerTick);
+        crate::perf_span!("server_tick", n);
+        crate::perf_count!(SERVER_TICKS);
+        #[cfg(feature = "trace-tracy")]
+        if let Some(client) = tracy_client::Client::running() {
+            client.secondary_frame_mark(tracy_client::frame_name!("server tick"));
+        }
+        n += 1;
+
+        {
+            crate::perf_span!("server_pre_tick");
+            world.run_schedule(ServerPreTick);
+        }
+        {
+            crate::perf_span!("server_tick_schedule");
+            world.run_schedule(ServerTick);
+        }
     }
 }
 

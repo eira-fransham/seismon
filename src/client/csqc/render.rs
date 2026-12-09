@@ -15,7 +15,6 @@ use bevy::{
     world_serialization::{WorldAsset, WorldAssetRoot},
 };
 use bevy_mod_mdl::MdlSettings;
-use bevy_mod_scripting::bindings::InteropError;
 use seismon_utils::QAngles;
 
 use super::{
@@ -170,7 +169,7 @@ pub fn snapshot(
 }
 
 /// `addentity`: adds `entity` to the scene as it is now.
-pub fn add_entity(world: &mut World, root: Entity, entity: Entity) -> Result<(), InteropError> {
+pub fn add_entity(world: &mut World, root: Entity, entity: Entity) -> Result<(), anyhow::Error> {
     if entity == root {
         warn!("addentity: can't add world");
         return Ok(());
@@ -187,7 +186,7 @@ pub fn add_entity(world: &mut World, root: Entity, entity: Entity) -> Result<(),
 /// `addentities`: adds each entity whose `drawmask` has a bit of `mask` to the scene, after
 /// calling its `predraw` (which can stop it being added by returning true), like FTEQW's
 /// `PF_R_AddEntityMask`.
-pub fn add_entities(world: &mut World, root: Entity, mask: i32) -> Result<(), InteropError> {
+pub fn add_entities(world: &mut World, root: Entity, mask: i32) -> Result<(), anyhow::Error> {
     let storage = csqc_storage(world, root).ok_or_else(|| qc_error("CSQC isn't loaded"))?;
     let hot = storage.hot().clone();
     let entities = world
@@ -206,7 +205,7 @@ pub fn add_entities(world: &mut World, root: Entity, mask: i32) -> Result<(), In
         }
         if let Some(predraw) = fields.function(hot.predraw) {
             storage.set_global_named(world, "self", QcValue::Entity(entity))?;
-            match script::call_fn(world, &predraw, []).map(|ret| script::as_f32(&ret)) {
+            match script::call_fn(world, root, &predraw, []).map(|ret| script::as_f32(&ret)) {
                 // Removed by its `predraw`, or it asked not to be drawn.
                 Ok(skip) if skip != 0. || world.get::<CsqcFields>(entity).is_none() => continue,
                 Ok(_) => {}
@@ -232,7 +231,7 @@ pub fn add_entities(world: &mut World, root: Entity, mask: i32) -> Result<(), In
 }
 
 /// `makestatic`: draws `entity` as it is now every frame from now on, and removes it.
-pub fn make_static(world: &mut World, root: Entity, entity: Entity) -> Result<(), InteropError> {
+pub fn make_static(world: &mut World, root: Entity, entity: Entity) -> Result<(), anyhow::Error> {
     let storage = csqc_storage(world, root).ok_or_else(|| qc_error("CSQC isn't loaded"))?;
     if let Some(snapshot) = snapshot(world, root, &storage, entity) {
         world.get_resource_or_init::<CsqcStatics>().0.push(snapshot);

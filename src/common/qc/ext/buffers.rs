@@ -4,8 +4,8 @@
 //! start at 1, and operations on invalid handles do nothing.
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use serde::{Deserialize, Serialize};
 
 use super::{cvars::cvar_list, qc_string};
@@ -140,104 +140,106 @@ impl SeismonExtension for StringBufferExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("buf_create", || with_vm_ctx(|ctx| Ok(with_buffers(ctx, |b| b.create()))))
-        .register("buf_del", |handle: f32| {
-            with_vm_ctx(|ctx| {
-                with_buffers(ctx, |b| b.delete(handle));
-                Ok(())
-            })
+    ns.register("buf_create", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| Ok(with_buffers(ctx, |b| b.create())))
+    })
+    .register("buf_del", |call: &mut QcCall, handle: f32| {
+        with_vm_ctx(call, |ctx| {
+            with_buffers(ctx, |b| b.delete(handle));
+            Ok(())
         })
-        .register("buf_getsize", |handle: f32| {
-            with_vm_ctx(|ctx| {
-                Ok(with_buffers(ctx, |b| b.get(handle).map_or(0., |b| b.strings.len() as f32)))
-            })
+    })
+    .register("buf_getsize", |call: &mut QcCall, handle: f32| {
+        with_vm_ctx(call, |ctx| {
+            Ok(with_buffers(ctx, |b| b.get(handle).map_or(0., |b| b.strings.len() as f32)))
         })
-        .register("buf_copy", |from: f32, to: f32| {
-            with_vm_ctx(|ctx| {
-                with_buffers(ctx, |b| {
-                    if from != to
-                        && let Some(source) = b.get(from).cloned()
-                        && let Some(dest) = b.get_mut(to)
-                    {
-                        *dest = source;
-                    }
-                });
-                Ok(())
-            })
+    })
+    .register("buf_copy", |call: &mut QcCall, from: f32, to: f32| {
+        with_vm_ctx(call, |ctx| {
+            with_buffers(ctx, |b| {
+                if from != to
+                    && let Some(source) = b.get(from).cloned()
+                    && let Some(dest) = b.get_mut(to)
+                {
+                    *dest = source;
+                }
+            });
+            Ok(())
         })
-        .register("buf_sort", |handle: f32, prefix_len: f32, backward: f32| {
-            with_vm_ctx(|ctx| {
-                with_buffers(ctx, |b| {
-                    if let Some(buffer) = b.get_mut(handle) {
-                        buffer.sort(prefix_len as i64, backward != 0.);
-                    }
-                });
-                Ok(())
-            })
+    })
+    .register("buf_sort", |call: &mut QcCall, handle: f32, prefix_len: f32, backward: f32| {
+        with_vm_ctx(call, |ctx| {
+            with_buffers(ctx, |b| {
+                if let Some(buffer) = b.get_mut(handle) {
+                    buffer.sort(prefix_len as i64, backward != 0.);
+                }
+            });
+            Ok(())
         })
-        .register("buf_implode", |handle: f32, glue: S| {
-            with_vm_ctx(|ctx| {
-                Ok(with_buffers(ctx, |b| match b.get(handle) {
-                    Some(buffer) => qc_string(buffer.implode(string(&glue))),
-                    None => V(QcString::NULL),
-                }))
-            })
+    })
+    .register("buf_implode", |call: &mut QcCall, handle: f32, glue: S| {
+        with_vm_ctx(call, |ctx| {
+            Ok(with_buffers(ctx, |b| match b.get(handle) {
+                Some(buffer) => qc_string(buffer.implode(string(&glue))),
+                None => QcString::NULL,
+            }))
         })
-        .register("bufstr_get", |handle: f32, index: f32| {
-            with_vm_ctx(|ctx| {
-                Ok(with_buffers(ctx, |b| {
-                    match b.get(handle).and_then(|b| b.strings.get(index as usize)?.as_ref()) {
-                        Some(s) if index >= 0. => qc_string(s),
-                        _ => V(QcString::NULL),
-                    }
-                }))
-            })
+    })
+    .register("bufstr_get", |call: &mut QcCall, handle: f32, index: f32| {
+        with_vm_ctx(call, |ctx| {
+            Ok(with_buffers(ctx, |b| {
+                match b.get(handle).and_then(|b| b.strings.get(index as usize)?.as_ref()) {
+                    Some(s) if index >= 0. => qc_string(s),
+                    _ => QcString::NULL,
+                }
+            }))
         })
-        .register("bufstr_set", |handle: f32, index: f32, s: S| {
-            with_vm_ctx(|ctx| {
-                with_buffers(ctx, |b| {
-                    if let Some(buffer) = b.get_mut(handle)
-                        && index >= 0.
-                    {
-                        buffer.set(index as usize, string(&s).to_vec());
-                    }
-                });
-                Ok(())
-            })
+    })
+    .register("bufstr_set", |call: &mut QcCall, handle: f32, index: f32, s: S| {
+        with_vm_ctx(call, |ctx| {
+            with_buffers(ctx, |b| {
+                if let Some(buffer) = b.get_mut(handle)
+                    && index >= 0.
+                {
+                    buffer.set(index as usize, string(&s).to_vec());
+                }
+            });
+            Ok(())
         })
-        .register("bufstr_add", |handle: f32, s: S, ordered: f32| {
-            with_vm_ctx(|ctx| {
-                Ok(with_buffers(ctx, |b| match b.get_mut(handle) {
-                    Some(buffer) => buffer.add(string(&s).to_vec(), ordered != 0.) as f32,
-                    None => 0.,
-                }))
-            })
+    })
+    .register("bufstr_add", |call: &mut QcCall, handle: f32, s: S, ordered: f32| {
+        with_vm_ctx(call, |ctx| {
+            Ok(with_buffers(ctx, |b| match b.get_mut(handle) {
+                Some(buffer) => buffer.add(string(&s).to_vec(), ordered != 0.) as f32,
+                None => 0.,
+            }))
         })
-        .register("bufstr_free", |handle: f32, index: f32| {
-            with_vm_ctx(|ctx| {
-                with_buffers(ctx, |b| {
-                    if let Some(buffer) = b.get_mut(handle)
-                        && index >= 0.
-                        && let Some(slot) = buffer.strings.get_mut(index as usize)
-                    {
-                        *slot = None;
-                    }
-                });
-                Ok(())
-            })
+    })
+    .register("bufstr_free", |call: &mut QcCall, handle: f32, index: f32| {
+        with_vm_ctx(call, |ctx| {
+            with_buffers(ctx, |b| {
+                if let Some(buffer) = b.get_mut(handle)
+                    && index >= 0.
+                    && let Some(slot) = buffer.strings.get_mut(index as usize)
+                {
+                    *slot = None;
+                }
+            });
+            Ok(())
         })
-        .register("buf_cvarlist", |handle: f32, pattern: S, antipattern: S| {
-            with_vm_ctx(|ctx| {
-                let names = cvar_list(ctx.registry()?, string(&pattern), string(&antipattern));
-                with_buffers(ctx, |buffers| {
-                    if let Some(buffer) = buffers.get_mut(handle) {
-                        buffer.strings =
-                            names.into_iter().map(|name| Some(name.into_bytes())).collect();
-                    }
-                });
-                Ok(())
-            })
-        });
+    })
+    .register("buf_cvarlist", |call: &mut QcCall, handle: f32, pattern: S, antipattern: S| {
+        with_vm_ctx(call, |ctx| {
+            let names = cvar_list(ctx.registry()?, string(&pattern), string(&antipattern));
+            with_buffers(ctx, |buffers| {
+                if let Some(buffer) = buffers.get_mut(handle) {
+                    buffer.strings =
+                        names.into_iter().map(|name| Some(name.into_bytes())).collect();
+                }
+            });
+            Ok(())
+        })
+    });
 }
 
 #[cfg(test)]

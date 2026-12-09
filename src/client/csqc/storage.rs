@@ -15,8 +15,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::InteropError;
-use bevy_mod_scripting_qcvm::{QcEntity, QcOwnedBy, QcString, qcvm::Type};
+use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcString, qcvm::Type};
 use hashbrown::HashMap;
 
 use crate::{
@@ -297,7 +296,7 @@ impl SlotTable {
         values: &mut [QcValue],
         name: &str,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let handle = self.handle(name).ok_or_else(|| no_such_field(name))?;
         self.set(values, handle, value)
     }
@@ -307,7 +306,7 @@ impl SlotTable {
         values: &[QcValue],
         handle: QcHandle,
         world: Entity,
-    ) -> Result<QcValue, InteropError> {
+    ) -> Result<QcValue, anyhow::Error> {
         let (slot, kind) = (handle.index as usize, handle.kind);
         let float = |i: usize| match values.get(i) {
             Some(QcValue::Float(f)) => *f,
@@ -331,7 +330,7 @@ impl SlotTable {
         values: &mut [QcValue],
         handle: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let (slot, kind) = (handle.index as usize, handle.kind);
         if value.kind() != kind {
             return Err(qc_error(format!(
@@ -386,7 +385,7 @@ impl CsqcStorage {
     }
 
     /// Gets the global named `name`.
-    pub fn get_global_named(&self, world: &World, name: &str) -> Result<QcValue, InteropError> {
+    pub fn get_global_named(&self, world: &World, name: &str) -> Result<QcValue, anyhow::Error> {
         let global = self.globals.handle(name).ok_or_else(|| no_such_field(name))?;
         self.get_global(world, global)
     }
@@ -397,7 +396,7 @@ impl CsqcStorage {
         world: &mut World,
         name: &str,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let global = self.globals.handle(name).ok_or_else(|| no_such_field(name))?;
         self.set_global(world, global, value)
     }
@@ -493,7 +492,7 @@ impl QcStorageImpl for CsqcStorage {
         world: &World,
         entity: Entity,
         field: QcHandle,
-    ) -> Result<QcValue, InteropError> {
+    ) -> Result<QcValue, anyhow::Error> {
         let fields = world
             .get::<CsqcFields>(entity)
             .ok_or_else(|| qc_error(format!("{entity} has no CSQC fields")))?;
@@ -506,14 +505,14 @@ impl QcStorageImpl for CsqcStorage {
         entity: Entity,
         field: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let mut fields = world
             .get_mut::<CsqcFields>(entity)
             .ok_or_else(|| qc_error(format!("{entity} has no CSQC fields")))?;
         self.fields.set(&mut fields.0, field, value)
     }
 
-    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, InteropError> {
+    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, anyhow::Error> {
         let globals = world
             .get::<CsqcGlobals>(self.worldspawn)
             .ok_or_else(|| qc_error("The CSQC worldspawn has no globals"))?;
@@ -525,7 +524,7 @@ impl QcStorageImpl for CsqcStorage {
         world: &mut World,
         global: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError> {
+    ) -> Result<(), anyhow::Error> {
         let mut globals = world
             .get_mut::<CsqcGlobals>(self.worldspawn)
             .ok_or_else(|| qc_error("The CSQC worldspawn has no globals"))?;
@@ -550,7 +549,7 @@ impl QcStorageImpl for CsqcStorage {
             .find_map(|(edict, entity)| Some((edict, (*entity)?)))
     }
 
-    fn spawn(&self, world: &mut World) -> Result<Entity, InteropError> {
+    fn spawn(&self, world: &mut World) -> Result<Entity, anyhow::Error> {
         let edict = {
             let edicts = self.edicts(world).ok_or_else(|| qc_error("CSQC isn't loaded"))?;
             edicts
@@ -587,7 +586,7 @@ impl QcStorageImpl for CsqcStorage {
         Ok(entity)
     }
 
-    fn free(&self, world: &mut World, entity: Entity) -> Result<(), InteropError> {
+    fn free(&self, world: &mut World, entity: Entity) -> Result<(), anyhow::Error> {
         if entity == self.worldspawn {
             return Err(qc_error("Can't remove world"));
         }

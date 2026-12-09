@@ -2,7 +2,7 @@
 //! `pr_edict.c`.
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::{QcString, qcvm::Type};
+use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use snafu::Report;
 
 use crate::{

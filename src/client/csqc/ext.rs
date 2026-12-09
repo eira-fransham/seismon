@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy_mod_commands::RegisterCmdExt as _;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
+use bevy_qcvm_scripting::NamespaceBuilder;
 
 use super::stubs;
 use crate::common::qc::extension::SeismonExtension;

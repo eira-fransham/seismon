@@ -2,8 +2,7 @@
 //! set up [`CsqcScene`].
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
-use bevy_mod_scripting_qcvm::{builtin_argc, builtin_vector_arg};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::{
     client::{
@@ -17,7 +16,6 @@ use crate::{
     },
     common::qc::{
         QcValue,
-        storage::ref_entity,
         stub::{Any, Ent, S, Vec3Arg, string},
         with_vm_ctx,
     },
@@ -164,8 +162,8 @@ fn view(world: &World) -> CsqcView {
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("clearscene", || {
-        with_vm_ctx(|ctx| {
+    ns.register("clearscene", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| {
             let view = default_view(ctx.world);
             if let Some(mut scene) = ctx.world.get_resource_mut::<CsqcScene>() {
                 scene.clear(view);
@@ -175,7 +173,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     })
     .register(
         "setproperty",
-        |property: f32,
+        |call: &mut QcCall,
+         property: f32,
          _va0: Any,
          _va1: Any,
          _va2: Any,
@@ -183,10 +182,10 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          _va4: Any,
          _va5: Any,
          _va6: Any| {
-            let argc = builtin_argc();
-            let value = builtin_vector_arg(1).unwrap_or_default();
-            let value2 = builtin_vector_arg(2).unwrap_or_default();
-            with_vm_ctx(|ctx| {
+            let argc = call.argc();
+            let value = call.vector_arg(1).unwrap_or_default();
+            let value2 = call.vector_arg(2).unwrap_or_default();
+            with_vm_ctx(call, |ctx| {
                 // FTEQW reads the property instead without a value.
                 if argc < 2 {
                     warn!("setproperty called without a value");
@@ -197,11 +196,11 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("getproperty", |property: f32| {
-        with_vm_ctx(|ctx| Ok(get_property(ctx.world, property as i32).to_array()))
+    .register("getproperty", |call: &mut QcCall, property: f32| {
+        with_vm_ctx(call, |ctx| Ok(get_property(ctx.world, property as i32).to_array()))
     })
-    .register("renderscene", || {
-        with_vm_ctx(|ctx| {
+    .register("renderscene", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| {
             if let Some(mut scene) = ctx.world.get_resource_mut::<CsqcScene>() {
                 if scene.rendered_this_frame {
                     warn_once!("renderscene: only one view per frame is supported");
@@ -211,19 +210,19 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("addentity", |e: Ent| {
-        with_vm_ctx(|ctx| render::add_entity(ctx.world, ctx.root, ref_entity(&e)?))
+    .register("addentity", |call: &mut QcCall, e: Ent| {
+        with_vm_ctx(call, |ctx| render::add_entity(ctx.world, ctx.root, e))
     })
-    .register("addentities", |mask: f32| {
-        with_vm_ctx(|ctx| render::add_entities(ctx.world, ctx.root, mask as i32))
+    .register("addentities", |call: &mut QcCall, mask: f32| {
+        with_vm_ctx(call, |ctx| render::add_entities(ctx.world, ctx.root, mask as i32))
     })
-    .register("makestatic", |e: Ent| {
-        with_vm_ctx(|ctx| render::make_static(ctx.world, ctx.root, ref_entity(&e)?))
+    .register("makestatic", |call: &mut QcCall, e: Ent| {
+        with_vm_ctx(call, |ctx| render::make_static(ctx.world, ctx.root, e))
     })
-    .register("setattachment", |e: Ent, tag: Ent, tag_name: S| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
-            let tag = ref_entity(&tag)?;
+    .register("setattachment", |call: &mut QcCall, e: Ent, tag: Ent, tag_name: S| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
+            let tag = tag;
             // MDLs don't have tags, so entities are attached to the tag entity's origin.
             if !string(&tag_name).is_empty() {
                 warn_once!("setattachment: models don't have tags, so attaching to the origin");
@@ -238,10 +237,10 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("project", |point: Vec3Arg| {
-        with_vm_ctx(|ctx| Ok(view(ctx.world).project(point.into()).to_array()))
+    .register("project", |call: &mut QcCall, point: Vec3Arg| {
+        with_vm_ctx(call, |ctx| Ok(view(ctx.world).project(point.into()).to_array()))
     })
-    .register("unproject", |point: Vec3Arg| {
-        with_vm_ctx(|ctx| Ok(view(ctx.world).unproject(point.into()).to_array()))
+    .register("unproject", |call: &mut QcCall, point: Vec3Arg| {
+        with_vm_ctx(call, |ctx| Ok(view(ctx.world).unproject(point.into()).to_array()))
     });
 }

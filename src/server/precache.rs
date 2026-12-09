@@ -1,4 +1,4 @@
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
 use hashbrown::HashMap;
 use snafu::Snafu;
 

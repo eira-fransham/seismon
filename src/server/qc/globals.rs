@@ -4,15 +4,12 @@
 //! never uses them.
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::{QcString, qcvm::Type};
+use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use hashbrown::HashMap;
 
 use crate::{
     common::{qc::QcHandle, script::ScriptSchema},
-    server::{
-        limit_vec3,
-        qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch},
-    },
+    server::qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch},
 };
 
 qc_components! {
@@ -223,7 +220,7 @@ pub fn init_globals(
 
 #[cfg(test)]
 mod tests {
-    use bevy_mod_scripting_qcvm::qcvm::{Address as _, strum::VariantArray as _};
+    use bevy_qcvm_scripting::qcvm::{Address as _, strum::VariantArray as _};
     use qcvm_defs_quake1::GlobalAddr;
 
     use super::*;

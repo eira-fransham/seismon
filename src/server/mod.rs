@@ -24,8 +24,7 @@ use bevy_mod_commands::{
     CName, Cmd, CmdName, CommandOutput, ConsoleError, CvarCache, CvarCacheExt as _, CvarValue,
     OutputType, PendingCommands, Registry, RunCmd, UnhandledCmd, registry_entity,
 };
-use bevy_mod_scripting::asset::ScriptAsset;
-use bevy_mod_scripting_qcvm::{QcOwnedBy, QcString};
+use bevy_qcvm_scripting::{QcOwnedBy, QcProgs, QcString};
 
 use crate::{
     common::{
@@ -419,7 +418,7 @@ pub struct PendingLevel {
     /// The path of the map, e.g. `maps/e1m1.bsp`.
     map_name: String,
     bsp: Handle<Shared<Bsp>>,
-    progs: Handle<ScriptAsset>,
+    progs: Handle<QcProgs>,
     /// The worldspawn entity, once the VM has been attached to it.
     worldspawn: Option<Entity>,
     /// The state carried over from the previous level (for `changelevel` and `restart`), or `None`
@@ -1674,7 +1673,7 @@ pub mod systems {
     use std::sync::Arc;
 
     use bevy::{asset::LoadState, ecs::system::SystemState};
-    use bevy_mod_scripting_qcvm::{QcEntity, QcWorldspawn};
+    use bevy_qcvm_scripting::{QcEntity, QcWorldspawn};
 
     use crate::{
         common::{
@@ -1874,7 +1873,7 @@ pub mod systems {
         }
 
         if !world.resource::<Assets<Shared<Bsp>>>().contains(&pending.bsp)
-            || !world.resource::<Assets<ScriptAsset>>().contains(&pending.progs)
+            || !world.resource::<Assets<QcProgs>>().contains(&pending.progs)
         {
             return Ok(());
         }
@@ -2183,6 +2182,7 @@ pub mod systems {
 
         let send_diff = match world.resource::<Session>().state {
             SessionState::Active => {
+                crate::perf_span!("physics");
                 let clients = active_client_entities(world);
                 let delta = world.resource::<clock::ServerClock>().tick();
                 match ServerCtx::new(world).physics(&clients, delta) {
@@ -2227,6 +2227,8 @@ pub mod systems {
         }
 
         for (client_id, client) in clients {
+            crate::perf_span!("snapshot", client_id);
+            crate::perf_count!(SERVER_SNAPSHOTS);
             // The set is swapped with the spare one while it's updated, and swapped back once
             // the client has been written to.
             let client_entity = {
@@ -2249,7 +2251,9 @@ pub mod systems {
 
             packet.push(ServerCmd::Time { time: duration_to_f32(ctx.time()) });
 
+            let baselines_span = crate::perf_enter!("baselines");
             entity_cache.clear();
+            crate::perf_count!(SERVER_EDICT_SCANS);
             entity_cache.extend(
                 ctx.edicts().iter().filter(|(edict, _)| !sent_baseline.contains(*edict as usize)),
             );
@@ -2261,6 +2265,7 @@ pub mod systems {
                 if ctx.is_networked(entity)
                     && let Some(state) = ctx.entity_state(entity)
                 {
+                    crate::perf_count!(SERVER_BASELINES);
                     packet.push(state.spawn_baseline(edict as _));
                     // TODO: This is leftover from when we had `new_entities`, we need to
                     // reimplement it properly since this will break if we have multiple clients.
@@ -2270,6 +2275,10 @@ pub mod systems {
                     sent_baseline.insert(edict as usize);
                 }
             }
+
+            drop(baselines_span);
+
+            let fast_updates_span = crate::perf_enter!("fast_updates");
 
             // Like `SV_WriteEntitiesToClient`, only entities in the PVS around the client's eye
             // are sent. Clients (including vanilla ones) hide entities that weren't in a frame,
@@ -2285,6 +2294,7 @@ pub mod systems {
             };
 
             // Skip world entity
+            crate::perf_count!(SERVER_EDICT_SCANS);
             entity_cache.extend(ctx.edicts().range(1..));
             for (edict, entity) in entity_cache.drain(..) {
                 // Never send an update for an entity the client has no baseline for.
@@ -2320,8 +2330,10 @@ pub mod systems {
 
                 // We send a `FastUpdate` even if the update is empty, as the client hides any
                 // entity that isn't in a frame.
+                crate::perf_count!(SERVER_FAST_UPDATES);
                 packet.push(ServerCmd::FastUpdate(update));
             }
+            drop(fast_updates_span);
 
             if ctx.exists(client_entity)
                 && let Err(e) = ctx.write_client_data(client_entity, &mut packet)
@@ -2331,7 +2343,9 @@ pub mod systems {
 
             // We add broadcast packets at the end to ensure that entities can spawn before
             // broadcasted events related to those entities
+            crate::perf_span!("broadcast_and_sounds");
             let level = ctx.level();
+            crate::perf_count!(SERVER_BROADCAST_CMDS, level.broadcast.len());
             packet.append(&level.broadcast);
 
             // The listener's audible set is only needed if a sound might be culled. If the
@@ -2350,6 +2364,7 @@ pub mod systems {
                     || !sound.cull
                     || crate::common::world::vis::Vis::hearable(&sound.audible, &audible);
                 if hearable {
+                    crate::perf_count!(SERVER_SOUNDS);
                     packet.push(sound.cmd.clone());
                 }
             }
@@ -2360,7 +2375,15 @@ pub mod systems {
                 std::mem::swap(&mut active.sent_baseline, &mut *spare_baseline);
             }
 
-            let payload = server_payload(world, server, packet);
+            crate::perf_count!(SERVER_SNAPSHOT_CMDS, packet.len());
+            let payload = {
+                crate::perf_span!("payload");
+                server_payload(world, server, packet)
+            };
+            #[cfg(feature = "perf-counters")]
+            if let ServerPayload::Encoded(bytes) = &payload {
+                crate::perf_count!(SERVER_PAYLOAD_BYTES, bytes.len());
+            }
             world.write_message(ServerMessage {
                 client_id,
                 kind: MessageKind::Unreliable,

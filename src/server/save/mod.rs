@@ -48,8 +48,8 @@ use bevy::{
     world_serialization::{DynamicWorld, WorldFilter, serde::WorldDeserializer},
 };
 use bevy_mod_commands::{ExecResult, RegisterCmdExt, registry_entity};
-use bevy_mod_scripting_qcvm::{
-    QcString, QcVmContext,
+use bevy_qcvm_scripting::{
+    QcString, QcVmInstance,
     qcvm::{self, Function, FunctionIndex, GlobalDef, VmScalarType, VmType},
 };
 use clap::Parser;
@@ -482,12 +482,10 @@ fn save_function(schema: &ScriptSchema, function: &ScriptFn) -> Result<Option<St
     }
 
     // Functions are restored by name, so only functions that the script defines can be saved.
-    let name = function.name();
-    if schema.function(name) != Some(function) {
-        return Err(format!("function {name} isn't defined by the script"));
+    match schema.function_name(function) {
+        Some(name) => Ok(Some(name.to_owned())),
+        None => Err(format!("function {function:?} isn't defined by the script")),
     }
-
-    Ok(Some(name.to_owned()))
 }
 
 /// Inserts the snapshot of the level that is saved: a [`SavedEdict`] on every edict, and the
@@ -605,7 +603,7 @@ fn save_globals(
         .ok_or_else(|| SaveError::Moonshine { message: "the level's VM isn't loaded".into() })?;
 
     let mut out = Vec::new();
-    for def in context.global_defs() {
+    for def in context.vm().global_defs() {
         if !def.save {
             continue;
         }
@@ -637,7 +635,7 @@ fn save_globals(
 }
 
 /// Whether `def` is stored in the VM rather than by the engine.
-fn is_vm_global(context: &QcVmContext, def: &GlobalDef) -> bool {
+fn is_vm_global(context: &QcVmInstance, def: &GlobalDef) -> bool {
     context
         .vm_global_def(&def.name.to_string_lossy().unwrap_or_default())
         .is_some_and(|vm_def| vm_def.offset == def.offset)
@@ -646,7 +644,7 @@ fn is_vm_global(context: &QcVmContext, def: &GlobalDef) -> bool {
 /// The value of a global stored in the VM, or `None` if it has a type that isn't saved.
 fn save_vm_global(
     world: &World,
-    context: &QcVmContext,
+    context: &QcVmInstance,
     def: &GlobalDef,
 ) -> Result<Option<SavedValue>, String> {
     let vm = context.vm();
@@ -679,7 +677,7 @@ fn save_vm_global(
         (VmScalarType::String, qcvm::Value::String(s)) => SavedValue::String(SavedString::new(s)),
         (VmScalarType::String, qcvm::Value::Void) => SavedValue::String(SavedString::Null),
         (VmScalarType::Entity, qcvm::Value::Entity(e)) => {
-            SavedValue::Entity(edict(context.value_entity(e)))
+            SavedValue::Entity(edict(context.entity(e)))
         }
         (VmScalarType::Entity, qcvm::Value::Void) => SavedValue::Entity(Some(0)),
         (VmScalarType::Function, qcvm::Value::Function(Function::Index(FunctionIndex(0))))
@@ -893,7 +891,7 @@ pub(super) fn restore(world: &mut World, save: SaveGame) -> anyhow::Result<()> {
         }
         world.entity_mut(entity).insert((
             super::qc::fields::qc_entity_bundle(worldspawn, edict),
-            bevy_mod_scripting_qcvm::QcOwnedBy(worldspawn),
+            bevy_qcvm_scripting::QcOwnedBy(worldspawn),
         ));
         world.resource_mut::<EdictTable>().occupy(edict, entity);
         edicts.insert(entity, entity);
@@ -1030,7 +1028,7 @@ fn restore_globals(
             continue;
         }
 
-        let Some(def) = context.vm_global_def(name) else {
+        let Some(def) = context.vm_global_def(name).cloned() else {
             warn!("The script doesn't define the saved global {name}");
             continue;
         };
@@ -1040,7 +1038,7 @@ fn restore_globals(
             SavedValue::Vector(v) => qcvm::Value::Vector(*v),
             SavedValue::String(s) => qcvm::Value::String(s.to_qc()),
             SavedValue::Entity(edict) => {
-                context.entity_value(restore_entity(world, worldspawn, *edict))
+                qcvm::Value::Entity(context.entity_ref(restore_entity(world, worldspawn, *edict)))
             }
             SavedValue::Function(None) => {
                 qcvm::Value::Function(Function::Index(FunctionIndex::NULL))

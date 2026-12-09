@@ -5,45 +5,32 @@
 use std::{path::PathBuf, time::Duration};
 
 use bevy::{
+    app::App,
     log::{self, LogPlugin},
-    prelude::*,
-    time::TimeUpdateStrategy,
 };
-use bevy_mod_commands::{Cmd, RunCmd};
-use bevy_mod_pakfile::PakfilePlugin;
 use seismon::{
-    common::net::{
-        ClientCmd, ClientMessage, ClientPayload, MessageKind, NETQUAKE, ServerCmd,
-        ServerCmdDecoder, ServerMessage, ServerPayload,
-    },
-    server::{
-        SeismonServerPlugin,
-        app::{ServerApp, build_server_app, insert_server_app},
-        parity, spawn_server,
-    },
+    common::net::{ClientCmd, NETQUAKE, ServerCmd, ServerCmdDecoder, ServerMessage, ServerPayload},
+    headless::{HeadlessConfig, HeadlessServer},
+    server::parity,
 };
-use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};
+
+pub use seismon::headless::{HeadlessServer as TestApp, ServerMode};
 
 /// The server's tick length and snapshot interval in tests.
-pub const TICK: Duration = Duration::from_millis(50);
+pub const TICK: Duration = seismon::headless::DEFAULT_TICK;
 /// Give up if a level hasn't loaded after this many frames.
+#[allow(dead_code, reason = "Used in some configurations.")]
 pub const MAX_LOAD_FRAMES: usize = 10_000;
 
-#[allow(
-    dead_code,
-    reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
-)]
+#[allow(dead_code, reason = "Used in some configurations.")]
 pub fn build_app(quake_dir: PathBuf) -> TestApp {
     build_app_with_dirs([quake_dir])
 }
 
 /// Builds the app like [`build_app`], calling `setup` before the app is finished (e.g. to add
 /// plugins).
-#[allow(
-    dead_code,
-    reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
-)]
-pub fn build_app_with_setup(quake_dir: PathBuf, setup: impl FnOnce(&mut App)) -> TestApp {
+#[allow(dead_code, reason = "Used in some configurations.")]
+pub fn build_app_with_setup(quake_dir: PathBuf, setup: impl FnOnce(&mut App) + 'static) -> TestApp {
     build_app_in_with_setup(server_mode(), [quake_dir], setup)
 }
 
@@ -66,15 +53,6 @@ fn server_mode() -> ServerMode {
     }
 }
 
-/// Where the test server runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerMode {
-    /// In the app's world.
-    SameWorld,
-    /// In a sub-app of its own, as with `--listen-server sub-app`. The app's world owns the maps.
-    SubApp,
-}
-
 pub fn build_app_in(mode: ServerMode, game_dirs: impl IntoIterator<Item = PathBuf>) -> TestApp {
     build_app_in_with_setup(mode, game_dirs, |_| {})
 }
@@ -82,60 +60,26 @@ pub fn build_app_in(mode: ServerMode, game_dirs: impl IntoIterator<Item = PathBu
 fn build_app_in_with_setup(
     mode: ServerMode,
     game_dirs: impl IntoIterator<Item = PathBuf>,
-    setup: impl FnOnce(&mut App),
+    setup: impl FnOnce(&mut App) + 'static,
 ) -> TestApp {
-    let game_dirs = game_dirs.into_iter().collect::<Vec<_>>();
-    let mut app = App::new();
-
-    app.add_plugins(PakfilePlugin::from_paths(game_dirs.iter().cloned()))
-        .add_plugins(MinimalPlugins);
-
-    if std::env::var("SEISMON_TEST_LOG").is_ok_and(|log_enabled| !log_enabled.is_empty()) {
-        app.add_plugins(LogPlugin {
-            level: log::Level::WARN,
-            filter: std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".into()),
-            ..default()
-        });
-    }
-
-    app.add_plugins((
-        AssetPlugin::default(),
-        bevy::transform::TransformPlugin,
-        bevy::image::ImagePlugin::default(),
-        bevy::mesh::MeshPlugin,
-        bevy::world_serialization::WorldSerializationPlugin,
-    ))
-    // The BSP loader creates materials, but nothing renders them.
-    .init_asset::<StandardMaterial>()
-    .init_asset::<seismon_bsp::bsp::lighting::AnimatedLighting>()
-    .add_plugins(BspLoaderPlugins(BspLoaderConfig { no_bsp_lighting: true, ..default() }))
-    // Every `update` advances exactly one server tick.
-    .insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
-    setup(&mut app);
-
-    let server = match mode {
-        ServerMode::SameWorld => {
-            app.add_plugins(SeismonServerPlugin);
-            app.finish();
-            app.cleanup();
-            spawn_server(app.world_mut()).id()
-        }
-        ServerMode::SubApp => {
-            let mut server_app = build_server_app(&mut app, |server| {
-                server.add_plugins(PakfilePlugin::from_paths(game_dirs));
-            });
-            server_app.sub_app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
-            app.finish();
-            app.cleanup();
-            insert_server_app(&mut app, server_app)
-        }
+    let mut config = HeadlessConfig {
+        mode,
+        tick: TICK,
+        setup: Some(Box::new(setup)),
+        ..HeadlessConfig::new(game_dirs)
     };
 
-    let mut app = TestApp { app, server, mode };
-    // One tick and one snapshot per update, unlike the defaults.
-    let secs = TICK.as_secs_f32();
-    app.run_cmd(&format!("sv_mintic {secs}"));
-    app.run_cmd(&format!("sys_ticrate {secs}"));
+    if std::env::var("SEISMON_TEST_LOG").is_ok_and(|log_enabled| !log_enabled.is_empty()) {
+        config.extra_plugins = Some(Box::new(|app| {
+            app.add_plugins(LogPlugin {
+                level: log::Level::WARN,
+                filter: std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".into()),
+                ..Default::default()
+            });
+        }));
+    }
+
+    let mut app = HeadlessServer::new(config);
     // Lets the tests run with each protocol, encoded or not.
     for (var, cvar) in
         [("SEISMON_TEST_PROTOCOL", "sv_protocol"), ("SEISMON_TEST_SKIPPROTOCOL", "sv_skipprotocol")]
@@ -147,63 +91,13 @@ fn build_app_in_with_setup(
     app
 }
 
-/// An app running a server, with the entity of the server that it runs.
-pub struct TestApp {
-    pub app: App,
-    /// The server entity, in [`TestApp::server_world`].
-    pub server: Entity,
-    pub mode: ServerMode,
-}
-
-impl TestApp {
-    /// Queues `cmd` on the server's own console.
-    pub fn run_cmd(&mut self, cmd: &str) {
-        let cmd = Cmd::parse(cmd).unwrap();
-        let server = self.server;
-        self.server_world_mut().trigger(RunCmd::new(server, cmd));
-    }
-
-    /// The world that the server runs in.
-    pub fn server_world(&self) -> &World {
-        match self.mode {
-            ServerMode::SameWorld => self.app.world(),
-            ServerMode::SubApp => self.app.sub_app(ServerApp).world(),
-        }
-    }
-
-    pub fn server_world_mut(&mut self) -> &mut World {
-        match self.mode {
-            ServerMode::SameWorld => self.app.world_mut(),
-            ServerMode::SubApp => self.app.sub_app_mut(ServerApp).world_mut(),
-        }
-    }
-}
-
-impl std::ops::Deref for TestApp {
-    type Target = App;
-
-    fn deref(&self) -> &App {
-        &self.app
-    }
-}
-
-impl std::ops::DerefMut for TestApp {
-    fn deref_mut(&mut self) -> &mut App {
-        &mut self.app
-    }
-}
-
 /// Sends `cmd` to the server as client 0, directly into the server's world.
 #[allow(
     dead_code,
     reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
 )]
 pub fn send(app: &mut TestApp, cmd: ClientCmd) {
-    app.server_world_mut().write_message(ClientMessage {
-        client_id: 0,
-        kind: MessageKind::Reliable,
-        payload: ClientPayload::Structured([cmd].into()),
-    });
+    app.send(cmd);
 }
 
 #[allow(
@@ -211,7 +105,7 @@ pub fn send(app: &mut TestApp, cmd: ClientCmd) {
     reason = "This is used in some configurations. Conditionally defining it ties it too closely to its use-sites."
 )]
 pub fn string_cmd(app: &mut TestApp, cmd: &str) {
-    send(app, ClientCmd::StringCmd { cmd: cmd.to_owned().into() });
+    app.string_cmd(cmd);
 }
 
 /// Decodes the server's messages like a client does, keeping track of the protocol between them.

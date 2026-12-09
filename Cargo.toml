@@ -9,6 +9,8 @@ resolver = "2"
 documentation = "https://docs.rs/seismon"
 description = "A modern, extensible Quake engine"
 
+default-run = "seismon"
+
 version.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -85,11 +87,9 @@ arrayvec = "0.7"
 beef = "0.5"
 bevy_hanabi = { version = "0.20", default-features = false, features = ["3d"] }
 bevy_materialize = "0.12"
-# bevy_open_vat = { version = "0.20", default-features = false }
-bevy_open_vat = { git = "https://github.com/eira-fransham/bevy_open_vat.git", branch = "animation-blending", version = "0.20", default-features = false, features = [
+bevy_open_vat = { version = "0.20", default-features = false, features = [
     "blending",
 ] }
-bevy_mod_scripting = { version = "0.24", default-features = false }
 bevy_billboard = "0.1"
 bitflags = "2.4"
 byteorder = "1.3"
@@ -160,7 +160,6 @@ md4 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
 bevy_seedling = { version = "0.9", features = ["effects"] }
-bevy_mod_scripting.workspace = true
 bevy-inspector-egui = { version = "0.38", optional = true }
 bitvec = "1.0"
 bumpalo = "3.4"
@@ -178,12 +177,14 @@ smol_str = "0.2"
 strum = "0.26"
 strum_macros = "0.26"
 uuid = "1.12"
-bevy_mod_scripting_qcvm = "0.5"
-qcvm-defs-quake1 = "0.5"
-qcvm-defs-csqc = "0.5"
+bevy_qcvm_scripting = { version = "0.1", features = ["jit"] }
+parking_lot = "0.12"
+qcvm-defs-quake1 = "0.6"
+qcvm-defs-csqc = "0.6"
 wgpu = { version = "30.0", features = ["spirv", "vulkan-portability"] }
 
 tracing = { version = "^0.1", optional = true }
+tracy-client = { version = "0.19", optional = true, default-features = false }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 directories = { version = "6.0", optional = true }
@@ -200,10 +201,29 @@ dev-tools = [
     "bevy/render_dev_tools",
 ]
 tracing-disabled = ["dep:tracing", "tracing/max_level_off"]
+# Profiling. See `src/bin/seismon-bench.rs` for how these are used.
+#
+# Seismon's own spans (`perf_span!`) and Bevy's per-system spans. Not for measuring frame times,
+# as the spans have a cost.
+trace = ["bevy/trace"]
+# Streams spans to a Tracy profiler (0.15) or `tracy-capture`.
+trace-tracy = ["trace", "bevy/trace_tracy", "dep:tracy-client"]
+# Also records every allocation in Tracy. Slow.
+trace-tracy-memory = ["trace-tracy", "bevy/trace_tracy_memory"]
+# Writes spans to a `trace-*.json` file, for `chrome://tracing` or Perfetto.
+trace-chrome = ["trace", "bevy/trace_chrome"]
+# Counts events such as QuakeC calls and entity updates, as `seismon/...` diagnostics.
+perf-counters = []
 
 [profile.release]
 strip = "symbols"
 panic = "abort"
+
+# Release with line tables and symbols, for profilers and `seismon-bench`.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = false
 
 [profile.debug-fast]
 inherits = "dev"
@@ -212,3 +232,79 @@ opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[patch.crates-io]
+# See https://github.com/HK416/bevy_open_vat/pull/1
+bevy_open_vat = { git = "https://github.com/eira-fransham/bevy_open_vat.git", branch = "animation-blending" }
+
+# See https://github.com/bevyengine/bevy/pull/26872
+bevy = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_a11y = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_android = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_animation = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_animation_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_anti_alias = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_app = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_asset = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_asset_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_audio = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_camera = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_clipboard = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_color = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_core_pipeline = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_curve = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_derive = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_dev_tools = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_diagnostic = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_dylib = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ecs = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ecs_macro_logic = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ecs_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_encase_derive = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_extract = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_extract_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_feathers = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_gilrs = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_gizmos = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_gizmos_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_gizmos_render = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_gltf = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_image = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_input = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_input_focus = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_internal = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_light = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_log = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_macro_utils = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_material = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_material_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_math = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_mesh = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_pbr = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_picking = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_platform = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_post_process = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ptr = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_reflect = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_reflect_derive = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_render = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_render_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_scene = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_scene_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_shader = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_shape = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_sprite = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_sprite_render = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_state = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_state_macros = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_tasks = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_text = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_time = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_transform = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ui = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ui_render = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_ui_widgets = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_utils = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_window = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_winit = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+bevy_world_serialization = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }

@@ -18,57 +18,17 @@ use std::{fmt::Write as _, path::PathBuf};
 
 use bevy::prelude::*;
 use seismon::{
-    common::net::{ButtonFlags, ClientCmd, ServerMessage},
+    common::net::{ClientCmd, ServerMessage},
     server::parity,
 };
-use seismon_utils::QAngles;
 
 mod common;
 
 use common::{MAX_LOAD_FRAMES, TICK, TestApp, build_app, payload_bytes, send, string_cmd};
 
 /// The scripted input for tick `tick`.
-///
-/// This walks, strafes, jumps, shoots, uses and turns, but in a cycle that roughly returns to the
-/// same spot, so the player doesn't wander off into slime or a skill-select teleporter: those
-/// restart or change the level (with `localcmd`), and the harness doesn't sign on again after that.
 fn scripted_move(tick: usize) -> ClientCmd {
-    const CYCLE: usize = 80;
-
-    let cycle = tick / CYCLE;
-    let t = tick % CYCLE;
-
-    // Turn 45 degrees at the end of each cycle.
-    let yaw = (cycle as f32 * 45. + if t >= 70 { (t - 70) as f32 * 4.5 } else { 0. }) % 360.;
-    let (fwd_move, side_move) = match t {
-        0..10 => (200, 0),
-        20..30 => (-200, 0),
-        40..50 => (0, 200),
-        60..70 => (0, -200),
-        _ => (0, 0),
-    };
-
-    let mut button_flags = ButtonFlags::empty();
-    if (30..32).contains(&t) {
-        button_flags |= ButtonFlags::JUMP;
-    }
-    if (50..53).contains(&t) {
-        button_flags |= ButtonFlags::ATTACK;
-    }
-    if t == 15 {
-        button_flags |= ButtonFlags::USE;
-    }
-
-    ClientCmd::Move {
-        delta_time: TICK,
-        angles: QAngles { pitch_deg: (t as f32 * 0.2).sin() * 10., yaw_deg: yaw, roll_deg: 0. },
-        fwd_move,
-        side_move,
-        up_move: 0,
-        button_flags,
-        // Switch between the axe and the shotgun now and then.
-        impulse: if t == 55 { (1 + cycle % 2) as u32 } else { 0 },
-    }
+    seismon::headless::scripted_move(tick, TICK)
 }
 
 /// 64-bit FNV-1a, so the goldens don't depend on a hashing crate.

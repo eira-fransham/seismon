@@ -1,17 +1,15 @@
 //! Introspection of the calling VM's entity fields and functions (`entityfieldname`,
 //! `putentityfieldstring`, `parseentitydata`, `isfunction`, `callfunction` etc.), as in FTEQW.
 
+use arrayvec::ArrayVec;
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{
-    InteropError, NamespaceBuilder, ReflectReference, ScriptValue, V,
-};
-use bevy_mod_scripting_qcvm::{
-    QcField, QcString, builtin_argc, builtin_vector_arg,
-    qcvm::{Type, VmScalarType},
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{
+    QcField, QcString, Value,
+    qcvm::{MAX_ARGS, Type, VmScalarType},
 };
 
 use super::{
-    AnyArg,
     entities::{edict_of, entity_for_edict},
     qc_string, strings,
 };
@@ -20,7 +18,6 @@ use crate::common::{
         QcValue, QcVmCtx,
         extension::SeismonExtension,
         qc_error,
-        storage::ref_entity,
         stub::{Any, Ent, S, string},
         text::com_parse,
         with_vm_ctx,
@@ -57,7 +54,7 @@ fn field_type_number(kind: Type) -> f32 {
 }
 
 /// The definition of field number `index` of the calling VM (`name`, offset and type).
-fn field_def(ctx: &QcVmCtx<'_>, index: f32) -> Result<Option<(String, u16, Type)>, InteropError> {
+fn field_def(ctx: &QcVmCtx<'_>, index: f32) -> Result<Option<(String, u16, Type)>, anyhow::Error> {
     if index < 0. {
         return Ok(None);
     }
@@ -70,13 +67,13 @@ fn field_def(ctx: &QcVmCtx<'_>, index: f32) -> Result<Option<(String, u16, Type)
 
 /// A field value as text, like FTEQW's `PR_UglyValueString`: numbers as they'd be written,
 /// entities as their numbers and functions by name.
-pub fn value_string(ctx: &QcVmCtx<'_>, value: &QcValue) -> Result<Vec<u8>, InteropError> {
+pub fn value_string(ctx: &QcVmCtx<'_>, value: &QcValue) -> Result<Vec<u8>, anyhow::Error> {
     Ok(match value {
         QcValue::Float(f) => f.to_string().into_bytes(),
         QcValue::Vector(v) => format!("{} {} {}", v.x, v.y, v.z).into_bytes(),
         QcValue::String(s) => s.as_bytes().unwrap_or_default().to_vec(),
         QcValue::Entity(e) => edict_of(ctx, *e).to_string().into_bytes(),
-        QcValue::Function(f) => f.name().as_bytes().to_vec(),
+        QcValue::Function(f) => script::function_name(ctx.world, ctx.root, f).into_bytes(),
     })
 }
 
@@ -85,7 +82,7 @@ pub fn parse_value(
     ctx: &QcVmCtx<'_>,
     kind: Type,
     s: &[u8],
-) -> Result<Option<QcValue>, InteropError> {
+) -> Result<Option<QcValue>, anyhow::Error> {
     Ok(Some(match kind {
         Type::Float => QcValue::Float(strings::atof(s)),
         Type::Vector => QcValue::Vector(strings::stov(s)),
@@ -115,7 +112,7 @@ fn put_field_string(
     entity: Entity,
     name: &str,
     s: &[u8],
-) -> Result<bool, InteropError> {
+) -> Result<bool, anyhow::Error> {
     let Some(kind) = ctx.storage.field(ctx.world, name).map(|field| field.kind) else {
         return Ok(false);
     };
@@ -135,7 +132,7 @@ pub fn parse_entity_data(
     ctx: &mut QcVmCtx<'_>,
     entity: Entity,
     s: &[u8],
-) -> Result<Option<usize>, InteropError> {
+) -> Result<Option<usize>, anyhow::Error> {
     let Some(open) = com_parse(s, 0, false) else {
         return Ok(None);
     };
@@ -175,86 +172,71 @@ pub fn parse_entity_data(
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("isfunction", |name: S| {
-        with_vm_ctx(|ctx| {
+    ns.register("isfunction", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = String::from_utf8_lossy(string(&name));
             Ok(if ctx.schema()?.defines(&name) { 1. } else { 0. })
         })
     })
-    .register("callfunction", |a: Any, b: Any, c: Any, d: Any, e: Any, f: Any, g: Any, h: Any| {
-        let argc = builtin_argc();
-        if argc == 0 {
-            return Err(qc_error("callfunction needs at least one argument"));
-        }
-        let raw = [a, b, c, d, e, f, g, h];
-        let decoded = raw[..argc.min(raw.len())]
-            .iter()
-            .map(AnyArg::decode)
-            .collect::<Result<Vec<_>, InteropError>>()?;
-        let (name, args) = decoded.split_last().expect("argc > 0");
-        let AnyArg::String(name) = name else {
-            return Err(qc_error("callfunction: the last argument must be a function name"));
-        };
-
-        with_vm_ctx(|ctx| {
+    .register(
+        "callfunction",
+        |call: &mut QcCall, a: Any, b: Any, c: Any, d: Any, e: Any, f: Any, g: Any, h: Any| {
+            let argc = call.argc().min(8);
+            if argc == 0 {
+                return Err(qc_error("callfunction needs at least one argument"));
+            }
+            let raw = [a, b, c, d, e, f, g, h];
+            let (name, args) = raw[..argc].split_last().expect("argc > 0");
+            let Value::String(name) = name else {
+                return Err(qc_error("callfunction: the last argument must be a function name"));
+            };
             // FTEQW does nothing for undefined functions.
             let Some(name) = name.to_string_lossy() else {
                 return Ok(());
             };
-            let Some(function) = ctx.schema()?.function(&name).cloned() else {
+            let Some(function) = call.instance().function(&name) else {
                 return Ok(());
             };
 
-            // The arguments are passed through as they are. Their types aren't known, so
-            // anything that isn't a string or entity is passed as a vector, which a float
-            // parameter reads the first component of.
+            // The arguments are passed through as they are. Their types aren't known, so anything
+            // passed as a vector stays a vector, which a float parameter reads the first component
+            // of.
             let args = args
                 .iter()
                 .enumerate()
-                .map(|(i, arg)| match arg {
-                    AnyArg::Void => ScriptValue::Unit,
-                    AnyArg::String(s) => {
-                        ScriptValue::Reference(ReflectReference::new_allocated(s.clone()))
-                    }
-                    AnyArg::Entity(e) => ScriptValue::Reference(ctx.entity_ref(*e)),
-                    AnyArg::Function(f) => f.to_script(),
-                    AnyArg::Field(f) => ScriptValue::Reference(ReflectReference::new_allocated(*f)),
-                    AnyArg::Float(x) => match builtin_vector_arg(i) {
-                        Some(v) => ScriptValue::List(
-                            v.to_array()
-                                .into_iter()
-                                .map(|f| ScriptValue::Float(f.into()))
-                                .collect(),
-                        ),
-                        None => ScriptValue::Float((*x).into()),
-                    },
+                .map(|(i, arg)| match (arg, call.vector_arg(i)) {
+                    (Value::Float(_), Some(v)) => Value::Vector(v),
+                    (arg, _) => arg.clone(),
                 })
-                .collect::<Vec<_>>();
+                .collect::<ArrayVec<Value, MAX_ARGS>>();
 
-            script::call_fn_with(ctx.world, &function, args)?;
-
+            call.call::<Value>(function, args)?;
             Ok(())
-        })
+        },
+    )
+    .register("numentityfields", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| Ok(ctx.schema()?.fields.len() as f32))
     })
-    .register("numentityfields", || with_vm_ctx(|ctx| Ok(ctx.schema()?.fields.len() as f32)))
-    .register("entityfieldname", |index: f32| {
-        with_vm_ctx(|ctx| {
+    .register("entityfieldname", |call: &mut QcCall, index: f32| {
+        with_vm_ctx(call, |ctx| {
             Ok(match field_def(ctx, index)? {
                 Some((name, ..)) => qc_string(name),
-                None => V(QcString::NULL),
+                None => QcString::NULL,
             })
         })
     })
-    .register("entityfieldtype", |index: f32| {
-        with_vm_ctx(|ctx| {
+    .register("entityfieldtype", |call: &mut QcCall, index: f32| {
+        with_vm_ctx(call, |ctx| {
             Ok(field_def(ctx, index)?.map_or(0., |(_, _, kind)| field_type_number(kind)))
         })
     })
-    .register("entityfieldref", |index: f32| {
-        with_vm_ctx(|ctx| Ok(V(QcField(field_def(ctx, index)?.map_or(0, |(_, offset, _)| offset)))))
+    .register("entityfieldref", |call: &mut QcCall, index: f32| {
+        with_vm_ctx(call, |ctx| {
+            Ok(QcField(field_def(ctx, index)?.map_or(0, |(_, offset, _)| offset)))
+        })
     })
-    .register("findentityfield", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("findentityfield", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = string(&name);
             Ok(ctx
                 .schema()?
@@ -264,38 +246,38 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 .map_or(0., |index| index as f32))
         })
     })
-    .register("getentityfieldstring", |index: f32, e: Ent| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("getentityfieldstring", |call: &mut QcCall, index: f32, e: Ent| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let Some((name, _, kind)) = field_def(ctx, index)? else {
-                return Ok(V(QcString::NULL));
+                return Ok(QcString::NULL);
             };
             if ctx.storage.field(ctx.world, &name).is_none() {
-                return Ok(V(QcString::NULL));
+                return Ok(QcString::NULL);
             }
             let value = ctx.get_field(entity, &name)?;
             // Like FTEQW, zero vectors are empty.
             if kind == Type::Vector && value == QcValue::Vector(Vec3::ZERO) {
-                return Ok(V(QcString::NULL));
+                return Ok(QcString::NULL);
             }
             Ok(qc_string(value_string(ctx, &value)?))
         })
     })
-    .register("putentityfieldstring", |index: f32, e: Ent, s: S| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("putentityfieldstring", |call: &mut QcCall, index: f32, e: Ent, s: S| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let Some((name, ..)) = field_def(ctx, index)? else {
                 return Ok(0.);
             };
             Ok(if put_field_string(ctx, entity, &name, string(&s))? { 1. } else { 0. })
         })
     })
-    .register("parseentitydata", |e: Ent, s: S, offset: f32| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("parseentitydata", |call: &mut QcCall, e: Ent, s: S, offset: f32| {
+        let argc = call.argc();
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let s = string(&s);
-            let offset =
-                if builtin_argc() > 2 { (offset.max(0.) as usize).min(s.len()) } else { 0 };
+            let offset = if argc > 2 { (offset.max(0.) as usize).min(s.len()) } else { 0 };
             Ok(match parse_entity_data(ctx, entity, &s[offset..])? {
                 Some(end) => (offset + end) as f32,
                 None => 0.,

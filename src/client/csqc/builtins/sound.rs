@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{InteropError, NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::{QcString, builtin_argc};
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use bevy_seedling::prelude::AudioSample;
 
 use crate::{
@@ -21,7 +21,6 @@ use crate::{
     },
     common::{
         qc::{
-            storage::ref_entity,
             stub::{Ent, S, Vec3Arg, string},
             with_vm_ctx,
         },
@@ -88,7 +87,7 @@ fn mix(world: &mut World, message: MixerMessage) {
 
 fn precache(
     name: S,
-) -> impl FnOnce(&mut crate::common::qc::QcVmCtx<'_>) -> Result<V<QcString>, InteropError> {
+) -> impl FnOnce(&mut crate::common::qc::QcVmCtx<'_>) -> Result<QcString, anyhow::Error> {
     move |ctx| {
         sound_handle(ctx.world, ctx.root, &String::from_utf8_lossy(string(&name)));
         Ok(name)
@@ -96,11 +95,12 @@ fn precache(
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("precache_sound", |name: S| with_vm_ctx(precache(name)))
-        .register("precache_sound2", |name: S| with_vm_ctx(precache(name)))
+    ns.register("precache_sound", |call: &mut QcCall, name: S| with_vm_ctx(call, precache(name)))
+        .register("precache_sound2", |call: &mut QcCall, name: S| with_vm_ctx(call, precache(name)))
         .register(
             "sound",
-            |e: Ent,
+            |call: &mut QcCall,
+             e: Ent,
              channel: f32,
              sample: S,
              volume: f32,
@@ -108,15 +108,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
              speed_pct: f32,
              flags: f32,
              time_offset: f32| {
-                let argc = builtin_argc();
+                let argc = call.argc();
                 if (argc > 5 && speed_pct != 0. && speed_pct != 100.)
                     || (argc > 6 && flags != 0.)
                     || (argc > 7 && time_offset != 0.)
                 {
                     warn_once!("sound: pitch, flags and start times aren't supported");
                 }
-                with_vm_ctx(|ctx| {
-                    let entity = ref_entity(&e)?;
+                with_vm_ctx(call, |ctx| {
+                    let entity = e;
                     let name = String::from_utf8_lossy(string(&sample)).into_owned();
                     let Some(src) = sound_handle(ctx.world, ctx.root, &name) else {
                         return Ok(());
@@ -160,50 +160,56 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 })
             },
         )
-        .register("pointsound", |origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
-            with_vm_ctx(|ctx| {
-                let name = String::from_utf8_lossy(string(&sample)).into_owned();
-                if let Some(src) = sound_handle(ctx.world, ctx.root, &name)
-                    && let Some(entity) = client_worldspawn(ctx.world)
-                {
-                    mix(
-                        ctx.world,
-                        MixerMessage::StartSound(StartSound {
-                            entity,
-                            src,
-                            ent_channel: 0,
-                            volume,
-                            attenuation,
-                            origin: origin.into(),
-                        }),
-                    );
-                }
-                Ok(())
-            })
-        })
-        .register("ambientsound", |origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
-            with_vm_ctx(|ctx| {
-                let name = String::from_utf8_lossy(string(&sample)).into_owned();
-                if let Some(src) = sound_handle(ctx.world, ctx.root, &name)
-                    && let Some(world_entity) = client_worldspawn(ctx.world)
-                {
-                    mix(
-                        ctx.world,
-                        MixerMessage::StartStaticSound(StartStaticSound {
-                            world: world_entity,
-                            src,
-                            origin: origin.into(),
-                            volume,
-                            attenuation,
-                        }),
-                    );
-                }
-                Ok(())
-            })
-        })
-        .register("localsound", |sample: S, _channel: f32, volume: f32| {
-            let volume = if builtin_argc() > 2 { volume } else { 1. };
-            with_vm_ctx(|ctx| {
+        .register(
+            "pointsound",
+            |call: &mut QcCall, origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
+                with_vm_ctx(call, |ctx| {
+                    let name = String::from_utf8_lossy(string(&sample)).into_owned();
+                    if let Some(src) = sound_handle(ctx.world, ctx.root, &name)
+                        && let Some(entity) = client_worldspawn(ctx.world)
+                    {
+                        mix(
+                            ctx.world,
+                            MixerMessage::StartSound(StartSound {
+                                entity,
+                                src,
+                                ent_channel: 0,
+                                volume,
+                                attenuation,
+                                origin: origin.into(),
+                            }),
+                        );
+                    }
+                    Ok(())
+                })
+            },
+        )
+        .register(
+            "ambientsound",
+            |call: &mut QcCall, origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
+                with_vm_ctx(call, |ctx| {
+                    let name = String::from_utf8_lossy(string(&sample)).into_owned();
+                    if let Some(src) = sound_handle(ctx.world, ctx.root, &name)
+                        && let Some(world_entity) = client_worldspawn(ctx.world)
+                    {
+                        mix(
+                            ctx.world,
+                            MixerMessage::StartStaticSound(StartStaticSound {
+                                world: world_entity,
+                                src,
+                                origin: origin.into(),
+                                volume,
+                                attenuation,
+                            }),
+                        );
+                    }
+                    Ok(())
+                })
+            },
+        )
+        .register("localsound", |call: &mut QcCall, sample: S, _channel: f32, volume: f32| {
+            let volume = if call.argc() > 2 { volume } else { 1. };
+            with_vm_ctx(call, |ctx| {
                 let name = String::from_utf8_lossy(string(&sample)).into_owned();
                 if let Some(src) = sound_handle(ctx.world, ctx.root, &name) {
                     mix(ctx.world, MixerMessage::StartLocalSound { src, volume });
@@ -213,11 +219,16 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         })
         .register(
             "SetListener",
-            |origin: Vec3Arg, forward: Vec3Arg, _right: Vec3Arg, up: Vec3Arg, reverb: f32| {
-                if builtin_argc() > 4 && reverb != 0. {
+            |call: &mut QcCall,
+             origin: Vec3Arg,
+             forward: Vec3Arg,
+             _right: Vec3Arg,
+             up: Vec3Arg,
+             reverb: f32| {
+                if call.argc() > 4 && reverb != 0. {
                     warn_once!("SetListener: reverb types aren't supported");
                 }
-                with_vm_ctx(|ctx| {
+                with_vm_ctx(call, |ctx| {
                     if let Some(mut scene) = ctx.world.get_resource_mut::<CsqcScene>() {
                         scene.listener = Some(CsqcListener {
                             origin: origin.into(),

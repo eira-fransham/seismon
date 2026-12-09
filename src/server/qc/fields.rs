@@ -5,13 +5,13 @@
 //! subsystem, and fields defined by the `progs.dat` itself are in [`QcExtraFields`].
 //!
 //! [`QcFieldTable`] maps field names (as QuakeC uses them) to accessors, which is how QuakeC reads
-//! and writes fields (through `bevy_mod_scripting`'s magic functions), and how the fields are listed
+//! and writes fields (through [`VmStorage`](crate::common::qc::VmStorage)), and how the fields are listed
 //! for debugging.
 
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::{
+use bevy_qcvm_scripting::{
     QcEntity, QcString,
     qcvm::{Address as _, Type},
 };
@@ -21,10 +21,7 @@ use snafu::Snafu;
 
 use crate::{
     common::{qc::QcHandle, script::ScriptVar},
-    server::{
-        limit_vec3,
-        qc::{edict::Edict, is_storable},
-    },
+    server::qc::{edict::Edict, is_storable},
 };
 
 /// The first field offset after the fields defined by `progdefs.h`.
@@ -119,9 +116,11 @@ macro_rules! qc_components {
                 let QcValue::Vector(value) = value else {
                     return Err(type_mismatch(Type::Vector, &value));
                 };
-                // Any invalid values are just nulled out.
+                // Stored as-is, as QuakeC's accesses are cached on the assumption that a stored
+                // value reads back unchanged (see `QcStorageImpl::set_field`). The engine zeroes
+                // invalid components where it uses them (e.g. `EntPhysics::limit_velocity`).
                 world.get_mut::<$component>(entity).ok_or(FieldError::NoEntity { entity })?.$field =
-                    limit_vec3(value, None);
+                    value;
                 Ok(())
             },
         }));
@@ -584,7 +583,6 @@ impl QcFieldTable {
 
                 match value {
                     QcValue::Vector(v) => {
-                        let v = limit_vec3(v, None);
                         for (i, value) in v.to_array().into_iter().enumerate() {
                             extra.0[slot + i] = QcValue::Float(value);
                         }
@@ -646,13 +644,13 @@ pub struct QcTables {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_mod_scripting_qcvm::qcvm::strum::VariantArray as _;
+    use bevy_qcvm_scripting::qcvm::strum::VariantArray as _;
     use qcvm_defs_quake1::FieldAddr;
 
     #[test]
     fn every_progdefs_field_has_an_accessor() {
         for field in FieldAddr::VARIANTS {
-            use bevy_mod_scripting_qcvm::qcvm::Address as _;
+            use bevy_qcvm_scripting::qcvm::Address as _;
             assert!(
                 PROGDEFS_FIELD_ACCESSORS.iter().any(|(name, _)| *name == field.name()),
                 "No accessor for {}",

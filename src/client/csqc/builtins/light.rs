@@ -3,8 +3,7 @@
 //! [`crate::client::light`]).
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
-use bevy_mod_scripting_qcvm::builtin_argc;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::{
     client::{Connection, light::light_point},
@@ -15,11 +14,11 @@ use crate::{
 };
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("lightstyle", |id: f32, pattern: S, rgb: Vec3Arg| {
-        if builtin_argc() > 2 && Vec3::from(rgb) != Vec3::ONE {
+    ns.register("lightstyle", |call: &mut QcCall, id: f32, pattern: S, rgb: Vec3Arg| {
+        if call.argc() > 2 && Vec3::from(rgb) != Vec3::ONE {
             warn_once!("lightstyle: coloured lightstyles aren't supported");
         }
-        with_vm_ctx(|ctx| {
+        with_vm_ctx(call, |ctx| {
             if id < 0. {
                 return Ok(());
             }
@@ -34,8 +33,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("getlight", |origin: Vec3Arg| {
-        with_vm_ctx(|ctx| {
+    .register("getlight", |call: &mut QcCall, origin: Vec3Arg| {
+        with_vm_ctx(call, |ctx| {
             let Some(handle) = super::super::map_handle(ctx.world) else {
                 return Ok(Vec3::ZERO.to_array());
             };

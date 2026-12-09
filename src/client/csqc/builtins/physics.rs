@@ -4,8 +4,8 @@
 //! [`physics`](crate::client::csqc::physics)).
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{InteropError, NamespaceBuilder};
-use bevy_mod_scripting_qcvm::{QcString, builtin_argc};
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use num::FromPrimitive as _;
 use qbsp::{BspData, data::nodes::BspNodeRef};
 
@@ -17,7 +17,6 @@ use crate::{
     common::{
         qc::{
             QcValue, QcVmCtx, qc_error,
-            storage::ref_entity,
             stub::{Ent, S, Vec3Arg, string},
             with_vm_ctx,
         },
@@ -42,12 +41,12 @@ const PMF_JUMP_HELD: i32 = 1;
 const JUMP_SPEED: f32 = 270.;
 
 /// The movement context for the calling CSQC VM.
-fn move_ctx<'w>(ctx: &'w mut QcVmCtx<'_>) -> Result<CsqcMoveCtx<'w>, InteropError> {
+fn move_ctx<'w>(ctx: &'w mut QcVmCtx<'_>) -> Result<CsqcMoveCtx<'w>, anyhow::Error> {
     CsqcMoveCtx::new(ctx.world, ctx.root)
 }
 
 /// The entity in the `self` global.
-fn self_entity(ctx: &QcVmCtx<'_>) -> Result<Entity, InteropError> {
+fn self_entity(ctx: &QcVmCtx<'_>) -> Result<Entity, anyhow::Error> {
     ctx.entity_global("self")
 }
 
@@ -56,7 +55,7 @@ fn set_trace_globals(
     ctx: &mut QcVmCtx<'_>,
     trace: &Trace,
     hit: Option<Entity>,
-) -> Result<(), InteropError> {
+) -> Result<(), anyhow::Error> {
     let flag = |b: bool| QcValue::Float(if b { 1. } else { 0. });
     let root = ctx.root;
     let globals = [
@@ -89,7 +88,7 @@ fn trace_box(
     end: Vec3,
     kind: f32,
     ignore: Entity,
-) -> Result<(), InteropError> {
+) -> Result<(), anyhow::Error> {
     let root = ctx.root;
     let kind = CollideKind::from_f32(kind).unwrap_or_default();
     let ignore = (ignore != root).then_some(ignore);
@@ -195,7 +194,7 @@ fn input_command(ctx: &QcVmCtx<'_>) -> (MoveCmd, Vec3, i32, f32) {
 /// FTEQW uses QuakeWorld's player movement (`pmove`) for this, which differs in details: this
 /// uses the same movement as Seismon's server, so that prediction matches it.
 // TODO: This should be deduplicated with the server-side physics.
-fn standard_player_physics(ctx: &mut QcVmCtx<'_>, ent: Entity) -> Result<(), InteropError> {
+fn standard_player_physics(ctx: &mut QcVmCtx<'_>, ent: Entity) -> Result<(), anyhow::Error> {
     let (cmd, input_angles, buttons, dt) = input_command(ctx);
     let player_vars = player_vars(ctx.world);
     let gravity = gravity(ctx.world);
@@ -300,7 +299,7 @@ fn standard_player_physics(ctx: &mut QcVmCtx<'_>, ent: Entity) -> Result<(), Int
 
 /// `tracetoss`: traces the path that `ent` would take if it were thrown (with gravity), stopping
 /// at the first thing it hits (DarkPlaces' `SV_Trace_Toss`).
-fn trace_toss(ctx: &mut QcVmCtx<'_>, ent: Entity, ignore: Entity) -> Result<(), InteropError> {
+fn trace_toss(ctx: &mut QcVmCtx<'_>, ent: Entity, ignore: Entity) -> Result<(), anyhow::Error> {
     const STEP: f32 = 0.05;
     let gravity = gravity(ctx.world);
     let root = ctx.root;
@@ -348,8 +347,8 @@ fn ctx_float(ctx: &CsqcMoveCtx<'_>, ent: Entity, slot: crate::client::csqc::stor
 /// Restores `self` after movement (which can run touch functions).
 fn with_self<O>(
     ctx: &mut QcVmCtx<'_>,
-    f: impl FnOnce(&mut CsqcMoveCtx<'_>, Entity) -> Result<O, InteropError>,
-) -> Result<O, InteropError> {
+    f: impl FnOnce(&mut CsqcMoveCtx<'_>, Entity) -> Result<O, anyhow::Error>,
+) -> Result<O, anyhow::Error> {
     let this = self_entity(ctx)?;
     let result = f(&mut move_ctx(ctx)?, this);
     ctx.set_global("self", QcValue::Entity(this))?;
@@ -357,17 +356,17 @@ fn with_self<O>(
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("setorigin", |e: Ent, origin: Vec3Arg| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    ns.register("setorigin", |call: &mut QcCall, e: Ent, origin: Vec3Arg| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let mut move_ctx = move_ctx(ctx)?;
             move_ctx.set_origin(entity, origin.into())?;
             move_ctx.link(entity, false)
         })
     })
-    .register("setsize", |e: Ent, min: Vec3Arg, max: Vec3Arg| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("setsize", |call: &mut QcCall, e: Ent, min: Vec3Arg, max: Vec3Arg| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let (min, max) = (Vec3::from(min), Vec3::from(max));
             if min.cmpgt(max).any() {
                 return Err(qc_error("setsize: backwards mins/maxs"));
@@ -380,9 +379,9 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             move_ctx.link(entity, false)
         })
     })
-    .register("setmodel", |e: Ent, name: S| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("setmodel", |call: &mut QcCall, e: Ent, name: S| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let name = String::from_utf8_lossy(string(&name)).into_owned();
             let index = models::precache_model(ctx.world, ctx.root, &name);
             ctx.set_field(entity, "model", QcValue::String(QcString::from(&*name)))?;
@@ -396,69 +395,78 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             move_ctx.link(entity, false)
         })
     })
-    .register("precache_model", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("precache_model", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             models::precache_model(ctx.world, ctx.root, &String::from_utf8_lossy(string(&name)));
             Ok(name)
         })
     })
-    .register("precache_model2", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("precache_model2", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             models::precache_model(ctx.world, ctx.root, &String::from_utf8_lossy(string(&name)));
             Ok(name)
-        })
-    })
-    .register("traceline", |start: Vec3Arg, end: Vec3Arg, kind: f32, ignore: Ent| {
-        with_vm_ctx(|ctx| {
-            let ignore = ref_entity(&ignore)?;
-            trace_box(ctx, start.into(), Vec3::ZERO, Vec3::ZERO, end.into(), kind, ignore)
         })
     })
     .register(
+        "traceline",
+        |call: &mut QcCall, start: Vec3Arg, end: Vec3Arg, kind: f32, ignore: Ent| {
+            with_vm_ctx(call, |ctx| {
+                let ignore = ignore;
+                trace_box(ctx, start.into(), Vec3::ZERO, Vec3::ZERO, end.into(), kind, ignore)
+            })
+        },
+    )
+    .register(
         "tracebox",
-        |start: Vec3Arg, min: Vec3Arg, max: Vec3Arg, end: Vec3Arg, kind: f32, ignore: Ent| {
-            with_vm_ctx(|ctx| {
-                let ignore = ref_entity(&ignore)?;
+        |call: &mut QcCall,
+         start: Vec3Arg,
+         min: Vec3Arg,
+         max: Vec3Arg,
+         end: Vec3Arg,
+         kind: f32,
+         ignore: Ent| {
+            with_vm_ctx(call, |ctx| {
+                let ignore = ignore;
                 trace_box(ctx, start.into(), min.into(), max.into(), end.into(), kind, ignore)
             })
         },
     )
-    .register("tracetoss", |e: Ent, ignore: Ent| {
-        with_vm_ctx(|ctx| trace_toss(ctx, ref_entity(&e)?, ref_entity(&ignore)?))
+    .register("tracetoss", |call: &mut QcCall, e: Ent, ignore: Ent| {
+        with_vm_ctx(call, |ctx| trace_toss(ctx, e, ignore))
     })
-    .register("pointcontents", |point: Vec3Arg| {
-        with_vm_ctx(|ctx| Ok(quake_contents(move_ctx(ctx)?.point_contents(point.into()))))
+    .register("pointcontents", |call: &mut QcCall, point: Vec3Arg| {
+        with_vm_ctx(call, |ctx| Ok(quake_contents(move_ctx(ctx)?.point_contents(point.into()))))
     })
-    .register("walkmove", |yaw: f32, dist: f32, _set_trace: f32| {
-        with_vm_ctx(|ctx| {
+    .register("walkmove", |call: &mut QcCall, yaw: f32, dist: f32, _set_trace: f32| {
+        with_vm_ctx(call, |ctx| {
             let moved = with_self(ctx, |m, this| movement::walk_move(m, this, yaw, dist))?;
             Ok(if moved { 1. } else { 0. })
         })
     })
-    .register("droptofloor", || {
-        with_vm_ctx(|ctx| {
+    .register("droptofloor", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| {
             let dropped = with_self(ctx, |m, this| movement::drop_to_floor(m, this))?;
             Ok(if dropped { 1. } else { 0. })
         })
     })
-    .register("checkbottom", |e: Ent| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("checkbottom", |call: &mut QcCall, e: Ent| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             Ok(if movement::check_bottom(&move_ctx(ctx)?, entity)? { 1. } else { 0. })
         })
     })
-    .register("ChangeYaw", || {
-        with_vm_ctx(|ctx| with_self(ctx, |m, this| movement::change_yaw(m, this)))
+    .register("ChangeYaw", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| with_self(ctx, |m, this| movement::change_yaw(m, this)))
     })
-    .register("movetogoal", |dist: f32| {
-        with_vm_ctx(|ctx| {
+    .register("movetogoal", |call: &mut QcCall, dist: f32| {
+        with_vm_ctx(call, |ctx| {
             with_self(ctx, |m, this| movement::move_to_goal(m, this, dist).map(|_| ()))
         })
     })
-    .register("touchtriggers", |e: Ent, origin: Vec3Arg| {
-        let argc = builtin_argc();
-        with_vm_ctx(|ctx| {
-            let entity = if argc > 0 { ref_entity(&e)? } else { self_entity(ctx)? };
+    .register("touchtriggers", |call: &mut QcCall, e: Ent, origin: Vec3Arg| {
+        let argc = call.argc();
+        with_vm_ctx(call, |ctx| {
+            let entity = if argc > 0 { e } else { self_entity(ctx)? };
             let mut move_ctx = move_ctx(ctx)?;
             if argc > 1 {
                 move_ctx.set_origin(entity, origin.into())?;
@@ -466,9 +474,9 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             move_ctx.link(entity, true)
         })
     })
-    .register("checkpvs", |viewpos: Vec3Arg, e: Ent| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("checkpvs", |call: &mut QcCall, viewpos: Vec3Arg, e: Ent| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             let ent = move_ctx(ctx)?.entity(entity)?;
             let Some(handle) = super::super::map_handle(ctx.world) else {
                 return Ok(1.);
@@ -481,9 +489,9 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(if check_pvs(&bsp.data, viewpos.into(), min, max) { 1. } else { 0. })
         })
     })
-    .register("runstandardplayerphysics", |e: Ent| {
-        with_vm_ctx(|ctx| {
-            let entity = ref_entity(&e)?;
+    .register("runstandardplayerphysics", |call: &mut QcCall, e: Ent| {
+        with_vm_ctx(call, |ctx| {
+            let entity = e;
             with_self(ctx, |_, _| Ok(()))?;
             let this = self_entity(ctx)?;
             let result = standard_player_physics(ctx, entity);
