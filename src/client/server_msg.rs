@@ -14,7 +14,7 @@ use crate::client::{
 
 use super::*;
 use crate::client::temp_entity::{BeamKey, TempEntityAssets, temp_entity_effects};
-use crate::common::net::EntityState;
+use crate::{client::entity_alpha::EntityAlpha, common::net::EntityState};
 
 /// Everything the server message handlers need access to.
 #[derive(SystemParam)]
@@ -306,14 +306,14 @@ impl ServerMsgCtx<'_, '_> {
             return;
         };
 
-        let EntityState { origin, angles, model_id, frame_id, skin_id, .. } = static_state;
+        let EntityState { origin, angles, model_id, frame_id, skin_id, alpha, .. } = static_state;
 
         let mut ent = self.commands.spawn((
             // Same conversion as dynamic entities: `angles` is a Quake pitch/yaw/roll vector in
             // degrees.
             Transform::from_translation(origin)
                 .with_rotation(QAngles::from(angles.to_array()).into()),
-            // TODO: Handle alpha, colormap, effects and scale.
+            // TODO: Handle colormap, effects and scale.
             Visibility::Inherited,
             ChildOf(state.worldspawn),
         ));
@@ -323,6 +323,10 @@ impl ServerMsgCtx<'_, '_> {
                 WorldAssetRoot(model.clone()),
                 MdlSettings { frame: frame_id, skin: skin_id },
             ));
+        }
+
+        if let Some(alpha) = EntityAlpha::new(alpha) {
+            ent.insert(alpha);
         }
     }
 

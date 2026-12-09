@@ -530,9 +530,9 @@ fn builtin_make_static(ctx: &mut ServerCtx<'_>, ent: Entity) -> Result<(), Serve
     // Even though there is a `ModelId` field, it seems like quake searches for the model in the
     // precache manually
     let model_id = ctx.level().model_index(model_name)? as _;
+    let alpha = ctx.alpha(ent);
 
     // Static entities are part of the sign-on message, so clients get them when they connect.
-    // TODO: FitzQuake's alpha, from the entity's `alpha` field.
     let state = EntityState {
         model_id,
         frame_id,
@@ -540,6 +540,7 @@ fn builtin_make_static(ctx: &mut ServerCtx<'_>, ent: Entity) -> Result<(), Serve
         skin_id,
         origin,
         angles,
+        alpha,
         ..EntityState::uninitialized()
     };
     ctx.level_mut().init.push(ServerCmd::SpawnStatic { state });

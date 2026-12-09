@@ -43,9 +43,13 @@ pub trait NqVariant: sealed::Sealed + Send + Sync + 'static {
     const ID: &'static str;
     /// The protocol version, as sent in `svc_serverinfo`.
     const VERSION: i32;
-    /// Whether FitzQuake's extensions are available: extended entity and client data bits,
-    /// `svc_spawnbaseline2` and friends, large sound and entity indices, `svc_fog`, `svc_skybox`
-    /// and `svc_bf`, and 16-bit angles in `clc_move`.
+    /// Whether FitzQuake's protocol extensions are available:
+    /// - Extended entity and client data bits
+    /// - `svc_spawnbaseline2` and friends
+    /// - Large sound and entity indices
+    /// - `svc_fog`/`svc_skybox`
+    /// - `svc_bf`
+    /// - 16-bit angles in `clc_move`.
     const FITZQUAKE: bool;
     /// The protocol flags sent in `svc_serverinfo`, if this protocol has them.
     const PROTOCOL_FLAGS: Option<u32>;

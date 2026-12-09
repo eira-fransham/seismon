@@ -8,6 +8,7 @@ pub mod csqc;
 mod cvars;
 pub mod demo;
 mod diagnostics;
+pub mod entity_alpha;
 pub mod fog;
 mod hud;
 pub mod input;
@@ -566,6 +567,7 @@ where
             .add_plugins(ColorShiftPlugin::default())
             .add_plugins(SeismonConsoleRenderPlugin)
             .add_plugins(diagnostics::DiagnosticsDisplayPlugin)
+            .add_plugins(entity_alpha::EntityAlphaPlugin)
             .add_plugins(SeismonSoundPlugin)
             .add_plugins(SeismonInputPlugin)
             .add_plugins(InventoryPlugin::default())
@@ -1906,7 +1908,6 @@ mod systems {
 
                     ServerCmd::FastUpdate(ent_update) => ctx.fast_update(ent_update),
                     ServerCmd::SpawnBaseline { ent_id, state } => ctx.spawn_baseline(ent_id, state),
-                    // TODO: Render FitzQuake's alpha for static entities.
                     ServerCmd::SpawnStatic { state } => ctx.spawn_static(state),
                     ServerCmd::SetAngle { angles } => ctx.set_angle(angles),
                     ServerCmd::SetView { ent_id } => ctx.set_view(ent_id),

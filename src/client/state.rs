@@ -4,6 +4,7 @@ use std::iter;
 use crate::{
     client::{
         ClientError, Connection, InvalidConnectResponseSnafu, OVERLAY_RENDER_LAYER,
+        entity_alpha::EntityAlpha,
         hud::HudIntermission,
         interpolation::{Next, NoInterpolation},
         inventory::{Armor, CurrentAmmo, Health},
@@ -751,7 +752,7 @@ impl ClientState {
         existing_entities: &mut Query<ExistingEntity>,
     ) {
         if let Some(entity) = self.server_entity_to_client_entity.get(&update.ent_id).copied() {
-            let Ok((baseline, transform, mdl, scene, no_interpolation)) =
+            let Ok((baseline, transform, mdl, scene, no_interpolation, alpha)) =
                 existing_entities.get_mut(entity)
             else {
                 warn!("Server tried to update non-existent entity {}", update.ent_id);
@@ -820,6 +821,14 @@ impl ClientState {
                 ent.insert(Next { component: new_transform, elapsed_secs: msg_time });
             }
 
+            let new_alpha = EntityAlpha::new(full.alpha);
+            if alpha.copied() != new_alpha {
+                match new_alpha {
+                    Some(new_alpha) => ent.insert(new_alpha),
+                    None => ent.remove::<EntityAlpha>(),
+                };
+            }
+
             if baseline.is_none() {
                 ent.insert(Baseline(EntityState::uninitialized()));
             }
@@ -847,6 +856,10 @@ impl ClientState {
                 warn!("Model {} not found (TODO)", full.model_id);
             }
 
+            if let Some(alpha) = EntityAlpha::new(full.alpha) {
+                ent.insert(alpha);
+            }
+
             self.server_entity_to_client_entity.insert(update.ent_id, ent.id());
         }
     }
@@ -859,6 +872,7 @@ type ExistingEntity = (
     Option<&'static mut MdlSettings>,
     Option<&'static WorldAssetRoot>,
     Has<NoInterpolation>,
+    Option<&'static EntityAlpha>,
 );
 
 fn set_bit(bits: &mut BitVec, index: usize) {

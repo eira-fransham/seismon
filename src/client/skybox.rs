@@ -1,4 +1,4 @@
-//! Skyboxes, as in FitzQuake: set by worldspawn's `sky` key, `svc_skybox` and the `sky` command.
+//! Skyboxes, set by worldspawn's `sky` key, `svc_skybox` and the `sky` command.
 //!
 //! A skybox replaces the scrolling layers on the map's sky surfaces, which still hide whatever is
 //! behind them, so it's drawn by our sky material (see `sky.wesl`) rather than as Bevy's `Skybox`.
@@ -22,7 +22,7 @@ use super::{ClientRoot, Connection};
 /// -Z, sampled as `sky.wesl` does).
 ///
 /// With Bevy's axes mapped to Quake's as for the world, these are Quake's -Y, +Y, +Z, -Z, +X and
-/// -X, which FitzQuake draws with `ft`, `bk`, `up`, `dn`, `rt` and `lf`. Each face is oriented
+/// -X, which other engines draw as `ft`, `bk`, `up`, `dn`, `rt` and `lf`. Each face is oriented
 /// the same way in both, so none need rotating.
 const FACE_SUFFIXES: [&str; 6] = ["ft", "bk", "up", "dn", "rt", "lf"];
 
@@ -38,7 +38,7 @@ pub struct MapSkybox {
 }
 
 impl MapSkybox {
-    /// The skybox named by worldspawn's keys, which FitzQuake and QuakeSpasm read.
+    /// The skybox named by worldspawn's keys.
     pub fn worldspawn_name(worldspawn: &QuakeMapEntity) -> Option<String> {
         ["sky", "skyname", "qlsky"]
             .into_iter()

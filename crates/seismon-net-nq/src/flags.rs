@@ -21,7 +21,6 @@ bitflags! {
         const SKIN = 1 << 12;
         const EFFECTS = 1 << 13;
         const LONG_ENTITY = 1 << 14;
-        // FitzQuake
         const EXTEND1 = 1 << 15;
         const ALPHA = 1 << 16;
         const FRAME2 = 1 << 17;
@@ -51,7 +50,6 @@ bitflags! {
         const WEAPON_FRAME = 1 << 12;
         const ARMOR = 1 << 13;
         const WEAPON = 1 << 14;
-        // FitzQuake
         const EXTEND1 = 1 << 15;
         const WEAPON2 = 1 << 16;
         const ARMOR2 = 1 << 17;
@@ -73,14 +71,13 @@ bitflags! {
         const VOLUME = 1 << 0;
         const ATTENUATION = 1 << 1;
         const LOOPING = 1 << 2;
-        // FitzQuake
         const LARGE_ENTITY = 1 << 3;
         const LARGE_SOUND = 1 << 4;
     }
 }
 
 bitflags! {
-    /// `B_*`, for FitzQuake's `svc_spawnbaseline2` and `svc_spawnstatic2`.
+    /// `B_*`, for FitzQuake protocol's `svc_spawnbaseline2` and `svc_spawnstatic2`.
     #[derive(Copy, Clone, Ord, Debug, Eq, PartialOrd, PartialEq)]
     pub(crate) struct BaselineFlags: u8 {
         const LARGE_MODEL = 1 << 0;

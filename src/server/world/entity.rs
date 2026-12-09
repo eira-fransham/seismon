@@ -2,7 +2,7 @@
 
 use crate::{
     common::{
-        net::{ButtonFlags, EntityEffects, EntityState},
+        net::{ButtonFlags, DEFAULT_ALPHA, EntityEffects, EntityState},
         world::phys::MoveKind,
     },
     server::{
@@ -159,7 +159,7 @@ fn store_vector(v: Vec3) -> Vec3 {
 }
 
 /// The state of an entity as sent to clients.
-pub fn entity_state(render: &EntRender, phys: &EntPhysics) -> Option<EntityState> {
+pub fn entity_state(render: &EntRender, phys: &EntPhysics, alpha: f32) -> Option<EntityState> {
     Some(EntityState {
         model_id: render.modelindex as _,
         frame_id: render.frame as _,
@@ -168,9 +168,21 @@ pub fn entity_state(render: &EntRender, phys: &EntPhysics) -> Option<EntityState
         effects: EntityEffects::from_bits(render.effects as _)?,
         origin: phys.origin,
         angles: phys.angles,
-        // TODO: FitzQuake's `alpha` and `scale` fields.
+        alpha,
+        // TODO: `scale`.
         ..EntityState::uninitialized()
     })
+}
+
+/// Converts the value of an entity's QuakeC `.alpha` field to the alpha sent to clients.
+///
+/// Surprisingly, an alpha of 0 means opaque. If you want to make an entity invisible,
+/// just don't send it to the client.
+pub fn entity_alpha(field: Option<f32>) -> f32 {
+    match field {
+        Some(alpha) if alpha > 0. => alpha.min(DEFAULT_ALPHA),
+        _ => DEFAULT_ALPHA,
+    }
 }
 
 impl EntRender {
@@ -181,5 +193,19 @@ impl EntRender {
     pub fn is_networked(&self) -> bool {
         // The null string is also empty.
         self.modelindex != 0. && !self.model.is_null_or_empty()
+    }
+}
+
+#[cfg(test)]
+mod alpha_tests {
+    use super::*;
+
+    #[test]
+    fn qc_alpha_zero_or_missing_is_opaque() {
+        assert_eq!(entity_alpha(None), DEFAULT_ALPHA);
+        assert_eq!(entity_alpha(Some(0.)), DEFAULT_ALPHA);
+        assert_eq!(entity_alpha(Some(-1.)), DEFAULT_ALPHA);
+        assert_eq!(entity_alpha(Some(0.25)), 0.25);
+        assert_eq!(entity_alpha(Some(1.5)), DEFAULT_ALPHA);
     }
 }

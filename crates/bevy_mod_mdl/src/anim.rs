@@ -13,9 +13,6 @@ use bevy_time::Time;
 use crate::{CalculatedMdlSettings, Mdl, vat::FrameRows};
 
 /// How MDL animations move from pose to pose.
-///
-/// With interpolation enabled, models fade between poses on the GPU instead of snapping, like
-/// `r_lerpmodels` in QuakeSpasm and FitzQuake.
 #[derive(Resource, Reflect, Clone, Copy, Debug, PartialEq)]
 #[reflect(Resource)]
 pub struct MdlInterpolation {

@@ -68,6 +68,7 @@ pub(crate) enum ServerCmdCode {
 }
 
 impl ServerCmdCode {
+    /// Whether a command code is specific to protocols 666/999
     fn is_fitzquake(self) -> bool {
         self >= Self::Skybox
     }

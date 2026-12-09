@@ -20,6 +20,11 @@ pub const DEFAULT_ALPHA: f32 = 1.0;
 /// The scale of an entity that doesn't set one.
 pub const DEFAULT_SCALE: f32 = 1.0;
 
+/// 0..1 -> 1..255 mapping (0 is opaque).
+pub fn alpha_to_byte(alpha: f32) -> u8 {
+    (alpha * 254.0 + 1.0).clamp(1.0, 255.0).round() as u8
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityState {
     pub origin: Vec3,

@@ -26,7 +26,7 @@ use bevy_mesh::{Mesh, Mesh3d, MeshTag};
 use bevy_open_vat::{
     asset::RemapInfo,
     data::{VatAnimator, VatBlendData, VatInstanceData, VatMaterialReady},
-    material::{OpenVatExtension, VatStandardMaterial},
+    material::OpenVatExtension,
     plugin::OpenVatPlugin,
 };
 use bevy_pbr::{ExtendedMaterial, Lightmap, StandardMaterial};
@@ -44,6 +44,8 @@ use snafu::{OptionExt as _, Snafu};
 use std::{collections::HashSet, io};
 
 pub use qbsp::Palette;
+
+pub use bevy_open_vat::material::VatStandardMaterial;
 
 pub use crate::anim::{MdlAnimPlayer, MdlInterpolation, MdlNoLerp};
 
@@ -345,6 +347,20 @@ pub fn fullbright_fraction(indices: &[u8]) -> f32 {
 
     let fullbright = indices.iter().filter(|&&i| i >= FIRST_FULLBRIGHT_INDEX).count();
     fullbright as f32 / indices.len() as f32
+}
+
+/// Copies an MDL material, giving the copy its own VAT instance buffers.
+///
+/// `bevy_open_vat` hands out instance slots per material, so a copy that kept the original's
+/// buffers would have its slots collide with those of the original.
+pub fn copy_vat_material(
+    material: &VatStandardMaterial,
+    buffers: &mut Assets<ShaderBuffer>,
+) -> VatStandardMaterial {
+    let mut copy = material.clone();
+    copy.extension.instance = buffers.add(ShaderBuffer::from(vec![VatInstanceData::default()]));
+    copy.extension.blend = buffers.add(ShaderBuffer::from(vec![VatBlendData::default()]));
+    copy
 }
 
 #[derive(Reflect, Default)]

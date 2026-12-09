@@ -42,7 +42,7 @@ use crate::{
         qc::{
             edict::{Edict, EdictTable},
             fields::{
-                EntAi, EntCallbacks, EntInfo, EntPhysics, EntPlayer, EntRender, QcTables,
+                EntAi, EntCallbacks, EntInfo, EntPhysics, EntPlayer, EntRender, QcTables, QcValue,
                 qc_entity_bundle,
             },
             globals::QcGlobals,
@@ -1254,7 +1254,23 @@ impl<'w> ServerCtx<'w> {
     }
 
     pub fn entity_state(&self, entity: Entity) -> Option<EntityState> {
-        world::entity::entity_state(self.render(entity).ok()?, self.phys(entity).ok()?)
+        world::entity::entity_state(
+            self.render(entity).ok()?,
+            self.phys(entity).ok()?,
+            self.alpha(entity),
+        )
+    }
+
+    /// The alpha to send to clients for this entity, from its QuakeC `.alpha` field.
+    pub fn alpha(&self, entity: Entity) -> f32 {
+        let field = self.world.get_resource::<QcTables>().and_then(|tables| {
+            let value = tables.fields.get_by(self.world, entity, tables.alpha?).ok()?;
+            match value {
+                QcValue::Float(alpha) => Some(alpha),
+                _ => None,
+            }
+        });
+        world::entity::entity_alpha(field)
     }
 
     pub fn is_networked(&self, entity: Entity) -> bool {
@@ -1940,6 +1956,7 @@ pub mod systems {
         let fields = QcFieldTable::new(&schema.fields, worldspawn);
         world.insert_resource(QcTables {
             gravity: fields.handle("gravity"),
+            alpha: fields.handle("alpha"),
             fields: Arc::new(fields),
             globals: Arc::new(globals),
             worldspawn,

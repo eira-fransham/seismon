@@ -1,4 +1,4 @@
-//! Global fog, as in FitzQuake: set by worldspawn's `fog` key, `svc_fog` and the `fog` command.
+//! Global fog, set by worldspawn's `fog` key, `svc_fog` and the `fog` command.
 //!
 //! This is drawn with Bevy's [`DistanceFog`], so it doesn't look exactly like other engines.
 

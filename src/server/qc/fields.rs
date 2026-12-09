@@ -635,8 +635,8 @@ pub struct QcTables {
     pub fields: Arc<QcFieldTable>,
     pub globals: Arc<super::globals::QcGlobalTable>,
     pub worldspawn: Entity,
-    /// The `.gravity` field, which only some `progs.dat`s have.
     pub gravity: Option<QcHandle>,
+    pub alpha: Option<QcHandle>,
     pub qc_entity_component: bevy::ecs::component::ComponentId,
     pub qc_worldspawn_component: bevy::ecs::component::ComponentId,
 }
