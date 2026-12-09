@@ -1973,7 +1973,9 @@ source = "git+https://github.com/eira-fransham/bevy.git?branch=deduplicate-light
 
 [[package]]
 name = "bevy_qcvm_scripting"
-version = "0.5.0"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c9ed4f28830c21b0fa2a028464a670ee2082d8299d2295ad101a0ce1c6b2cd3"
 dependencies = [
  "anyhow",
  "bevy_app",
@@ -7138,7 +7140,9 @@ dependencies = [
 
 [[package]]
 name = "qcvm"
-version = "0.5.1"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46071f9ecbab39d66c49be0c0d33dabb87fa4c419b814f10048cd9828175cb26"
 dependencies = [
  "anyhow",
  "arc-slice",
@@ -7167,7 +7171,9 @@ dependencies = [
 
 [[package]]
 name = "qcvm-defs-csqc"
-version = "0.5.0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c8896b7f508008725389e502b55e400b9c272d1eed1be0df8a56ed9f00437a9"
 dependencies = [
  "qcvm",
  "qcvm-defs-quake1",
@@ -7176,7 +7182,9 @@ dependencies = [
 
 [[package]]
 name = "qcvm-defs-quake1"
-version = "0.5.0"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48d9944498cadf3d5e7b724c327e5f3b92e71ae97ef7632e0f82cc4f2cee6c90"
 dependencies = [
  "num",
  "qcvm",

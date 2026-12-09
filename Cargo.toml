@@ -177,10 +177,10 @@ smol_str = "0.2"
 strum = "0.26"
 strum_macros = "0.26"
 uuid = "1.12"
-bevy_qcvm_scripting = { version = "0.5", features = ["jit"] }
+bevy_qcvm_scripting = { version = "0.1", features = ["jit"] }
 parking_lot = "0.12"
-qcvm-defs-quake1 = "0.5"
-qcvm-defs-csqc = "0.5"
+qcvm-defs-quake1 = "0.6"
+qcvm-defs-csqc = "0.6"
 wgpu = { version = "30.0", features = ["spirv", "vulkan-portability"] }
 
 tracing = { version = "^0.1", optional = true }
@@ -237,7 +237,7 @@ opt-level = 3
 # See https://github.com/HK416/bevy_open_vat/pull/1
 bevy_open_vat = { git = "https://github.com/eira-fransham/bevy_open_vat.git", branch = "animation-blending" }
 
-# See https://github.com/bevyengine/bevy/pull/26872.
+# See https://github.com/bevyengine/bevy/pull/26872
 bevy = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_a11y = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_android = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
@@ -308,9 +308,3 @@ bevy_utils = { git = "https://github.com/eira-fransham/bevy.git", branch = "dedu
 bevy_window = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_winit = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_world_serialization = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
-
-# `bevy_qcvm_scripting` (not published yet) and the `qcvm` it uses.
-bevy_qcvm_scripting = { path = "../bevy_mod_scripting_qcvm/crates/bevy_qcvm_scripting" }
-qcvm = { path = "../bevy_mod_scripting_qcvm/crates/qcvm" }
-qcvm-defs-quake1 = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-quake1" }
-qcvm-defs-csqc = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-csqc" }
