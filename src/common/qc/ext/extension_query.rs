@@ -1,12 +1,11 @@
 //! Builtins about builtins and engine extensions (`checkbuiltin`, `checkextension`).
 
-use std::any::TypeId;
+use bevy_qcvm_scripting::QcCall;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcBuiltinRegistry, QcFunction, Value};
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{AppScriptFunctionRegistry, NamespaceBuilder};
-use bevy_mod_scripting_qcvm::qcvm::{BuiltinListDefs, QcDefs};
+use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
 
-use super::AnyArg;
 use crate::common::qc::{
     extension::{QcExtensions, SeismonExtension},
     stub::{Any, S, string},
@@ -32,27 +31,29 @@ impl SeismonExtension for ExtensionQueryExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("checkbuiltin", |function: Any| {
-        let function = AnyArg::decode(&function)?;
-        with_vm_ctx(|ctx| {
-            let AnyArg::Function(function) = function else {
-                return Ok(0.);
-            };
-            let Some(function) = function.function() else {
-                return Ok(0.);
-            };
-            // Builtins are the functions registered in this namespace.
-            let registered = ctx
-                .world
-                .resource::<AppScriptFunctionRegistry>()
-                .read()
-                .get_function(TypeId::of::<N>(), function.name().clone())
-                .is_ok_and(|registered| registered == function);
-            Ok(if registered { 1. } else { 0. })
-        })
+    ns.register("checkbuiltin", |call: &mut QcCall, function: Any| {
+        let Value::Function(function) = function else {
+            return Ok(0.);
+        };
+        let function = QcFunction::from(function);
+        let instance = call.instance();
+        let Some(def) = function.def(instance.vm()) else {
+            return Ok(0.);
+        };
+        if def.offset >= 0 {
+            // Defined in QuakeC.
+            return Ok(0.);
+        }
+        // Builtins are the functions registered in this namespace, by their canonical name if
+        // the defs know the builtin's number.
+        let name = instance.defs().builtin_name(def.offset.unsigned_abs());
+        let progs_name = def.name.to_string_lossy().unwrap_or_default();
+        let name = name.unwrap_or(&progs_name);
+        let registered = call.world().resource::<QcBuiltinRegistry>().get::<N>(name).is_some();
+        Ok::<_, anyhow::Error>(if registered { 1. } else { 0. })
     })
-    .register("checkextension", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("checkextension", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = String::from_utf8_lossy(string(&name));
             let supported =
                 ctx.world.get::<QcExtensions>(ctx.root).is_some_and(|e| e.supports(&name));

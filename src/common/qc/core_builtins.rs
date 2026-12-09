@@ -12,15 +12,14 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 use bevy_mod_commands::{CmdTextBuffer, ConsoleError, CvarValue, RunCmd};
-use bevy_mod_scripting::bindings::{InteropError, NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use dashmap::DashSet;
 
 use super::{
     QcValue, QcVmCtx,
     ext::entities::edict_of,
     qc_error,
-    storage::ref_entity,
     stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
     with_vm_ctx,
 };
@@ -67,8 +66,8 @@ static CVARS_WARNED: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
 
 /// Registers the builtins shared by every QuakeC VM in `ns`.
 pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("makevectors", |angles: Vec3Arg| {
-        with_vm_ctx(|ctx| {
+    ns.register("makevectors", |call: &mut QcCall, angles: Vec3Arg| {
+        with_vm_ctx(call, |ctx| {
             let AngleVectors { forward, right, up } = angle_vectors(Vec3::from(angles));
             ctx.set_global("v_forward", QcValue::Vector(forward))?;
             ctx.set_global("v_right", QcValue::Vector(right))?;
@@ -77,22 +76,42 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         })
     })
     .register("break", || todo_builtin!("break"))
-    .register("random", || with_vm_ctx(|ctx| Ok(ctx.storage.random(ctx.world))))
+    .register("random", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| Ok(ctx.storage.random(ctx.world)))
+    })
     .register("normalize", |v: Vec3Arg| -> [f32; 3] {
         Vec3::from(v).normalize_or_zero().to_array()
     })
     .register(
         "error",
-        |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| -> Result<(), InteropError> {
+        |call: &mut QcCall,
+         a: S,
+         b: S,
+         c: S,
+         d: S,
+         e: S,
+         f: S,
+         g: S,
+         h: S|
+         -> Result<(), anyhow::Error> {
             let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(|ctx| Err(report_error(ctx, "Error", &msg)?))
+            with_vm_ctx(call, |ctx| Err(report_error(ctx, "Error", &msg)?))
         },
     )
     .register(
         "objerror",
-        |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| -> Result<(), InteropError> {
+        |call: &mut QcCall,
+         a: S,
+         b: S,
+         c: S,
+         d: S,
+         e: S,
+         f: S,
+         g: S,
+         h: S|
+         -> Result<(), anyhow::Error> {
             let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(|ctx| {
+            with_vm_ctx(call, |ctx| {
                 let err = report_error(ctx, "Object error", &msg)?;
 
                 // Unlike `error`, this also removes `self`.
@@ -107,36 +126,38 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     )
     .register("vlen", |v: Vec3Arg| Vec3::from(v).length())
     .register("vectoyaw", |v: Vec3Arg| vec_to_angles(v.into()).y)
-    .register("spawn", || {
-        with_vm_ctx(|ctx| {
+    .register("spawn", |call: &mut QcCall| {
+        with_vm_ctx(call, |ctx| {
             let entity = ctx.storage.spawn(ctx.world)?;
-            Ok(ctx.entity_ref(entity))
+            Ok(entity)
         })
     })
-    .register("remove", |e: Ent| with_vm_ctx(|ctx| ctx.storage.free(ctx.world, ref_entity(&e)?)))
+    .register("remove", |call: &mut QcCall, e: Ent| {
+        with_vm_ctx(call, |ctx| ctx.storage.free(ctx.world, e))
+    })
     // `start` may have just been removed, e.g. by `SUB_UseTargets`' killtarget loop:
     // `t = find (t, targetname, self.killtarget); remove (t);`
-    .register("find", |start: MaybeRemoved, field: Fld, matching: S| {
-        with_vm_ctx(|ctx| {
-            let entity = find(ctx, ref_entity(&start.0)?, field.0.0, string(&matching))?;
-            Ok(ctx.entity_ref(entity))
+    .register("find", |call: &mut QcCall, start: MaybeRemoved, field: Fld, matching: S| {
+        with_vm_ctx(call, |ctx| {
+            let entity = find(ctx, start.0, field.0, string(&matching))?;
+            Ok(entity)
         })
     })
     // Only used in `qcc`, does nothing at runtime
     .register("precache_file", |s: S| s)
     .register("precache_file2", |s: S| s)
-    .register("findradius", |origin: Vec3Arg, radius: f32| {
-        with_vm_ctx(|ctx| {
+    .register("findradius", |call: &mut QcCall, origin: Vec3Arg, radius: f32| {
+        with_vm_ctx(call, |ctx| {
             let entity = find_radius(ctx, origin.into(), radius)?;
-            Ok(ctx.entity_ref(entity))
+            Ok(entity)
         })
     })
     .register("dprint", |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
         let string = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
         debug!("DPRINT: {string}");
     })
-    .register("ftos", |f: f32| V(QcString::from(&*crate::server::ftos(f))))
-    .register("vtos", |v: Vec3Arg| V(QcString::from(&*crate::server::vtos(v.into()))))
+    .register("ftos", |f: f32| QcString::from(&*crate::server::ftos(f)))
+    .register("vtos", |v: Vec3Arg| QcString::from(&*crate::server::vtos(v.into())))
     .register("coredump", || todo_builtin!("coredump"))
     .register("traceon", || todo_builtin!("traceon"))
     .register("traceoff", || todo_builtin!("traceoff"))
@@ -145,8 +166,8 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("floor", |f: f32| f.floor())
     .register("ceil", |f: f32| f.ceil())
     .register("fabs", |f: f32| f.abs())
-    .register("cvar", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = String::from_utf8_lossy(string(&name)).into_owned();
             let f: f32 = match ctx.registry()?.read_cvar(&name) {
                 Ok(f) => f,
@@ -168,8 +189,8 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(f)
         })
     })
-    .register("cvar_set", |var: S, val: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar_set", |call: &mut QcCall, var: S, val: S| {
+        with_vm_ctx(call, |ctx| {
             let var = String::from_utf8_lossy(string(&var));
             let val = String::from_utf8_lossy(string(&val));
 
@@ -200,17 +221,17 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("localcmd", |s: S| {
-        with_vm_ctx(|ctx| {
+    .register("localcmd", |call: &mut QcCall, s: S| {
+        with_vm_ctx(call, |ctx| {
             let console = ctx.console()?;
             local_cmd(ctx.world, console, string(&s));
             Ok(())
         })
     })
-    .register("nextent", |e: MaybeRemoved| {
-        with_vm_ctx(|ctx| {
-            let e = next_ent(ctx, ref_entity(&e.0)?);
-            Ok(ctx.entity_ref(e))
+    .register("nextent", |call: &mut QcCall, e: MaybeRemoved| {
+        with_vm_ctx(call, |ctx| {
+            let e = next_ent(ctx, e.0);
+            Ok(e)
         })
     })
     .register("vectoangles", |v: Vec3Arg| vec_to_angles(v.into()).to_array());
@@ -221,7 +242,7 @@ fn report_error(
     ctx: &mut QcVmCtx<'_>,
     err_kind: &str,
     msg: &seismon_utils::QString,
-) -> Result<InteropError, InteropError> {
+) -> Result<anyhow::Error, anyhow::Error> {
     let self_id = ctx.entity_global("self")?;
     if let Some(edict) = ctx.storage.edict(ctx.world, self_id) {
         error!("e{edict}: {}", ctx.storage.format_entity(ctx.world, self_id));
@@ -236,7 +257,7 @@ fn find(
     start: Entity,
     field: u16,
     matching: &[u8],
-) -> Result<Entity, InteropError> {
+) -> Result<Entity, anyhow::Error> {
     crate::perf_count!(QC_FIND_SCANS);
     let Some(name) = ctx.storage.field_name(ctx.world, field) else {
         return Err(qc_error(format!("find: invalid field {field}")));
@@ -270,7 +291,7 @@ fn find_radius(
     ctx: &mut QcVmCtx<'_>,
     find_origin: Vec3,
     find_radius: f32,
-) -> Result<Entity, InteropError> {
+) -> Result<Entity, anyhow::Error> {
     crate::perf_count!(QC_FIND_SCANS);
     // `SOLID_NOT`
     const SOLID_NOT: f32 = 0.;

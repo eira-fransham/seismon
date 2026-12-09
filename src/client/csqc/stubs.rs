@@ -8,8 +8,8 @@
 //! Each stub has the Rust signature of its QuakeC prototype, and returns an error until it is
 //! implemented. Calling one shuts CSQC down (see [`super::call_entry`]).
 
-use bevy_mod_scripting::bindings::{InteropError, NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::NamespaceBuilder;
+use bevy_qcvm_scripting::QcString;
 
 use crate::common::qc::stub::{Any, Ent, S, Vec3Arg, unimplemented_builtin};
 
@@ -20,7 +20,7 @@ pub fn polygon_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         // `void(string texturename, optional float flags, optional float is2d)`
         .register(
             "R_BeginPolygon",
-            |_texturename: S, _flags: f32, _is2d: f32| -> Result<(), InteropError> {
+            |_texturename: S, _flags: f32, _is2d: f32| -> Result<(), anyhow::Error> {
                 unimplemented_builtin!("R_BeginPolygon", 306)
             },
         )
@@ -31,12 +31,12 @@ pub fn polygon_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
              _texcoords: Vec3Arg,
              _rgb: Vec3Arg,
              _alpha: f32|
-             -> Result<(), InteropError> {
+             -> Result<(), anyhow::Error> {
                 unimplemented_builtin!("R_PolygonVertex", 307)
             },
         )
         // `void()`
-        .register("R_EndPolygon", || -> Result<(), InteropError> {
+        .register("R_EndPolygon", || -> Result<(), anyhow::Error> {
             unimplemented_builtin!("R_EndPolygon", 308)
         });
 }
@@ -46,50 +46,50 @@ pub fn polygon_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
 pub fn surface_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     ns
         // `float(entity e, float s)`
-        .register("getsurfacenumpoints", |_e: Ent, _s: f32| -> Result<f32, InteropError> {
+        .register("getsurfacenumpoints", |_e: Ent, _s: f32| -> Result<f32, anyhow::Error> {
             unimplemented_builtin!("getsurfacenumpoints", 434)
         })
         // `vector(entity e, float s, float n)`
         .register(
             "getsurfacepoint",
-            |_e: Ent, _s: f32, _n: f32| -> Result<[f32; 3], InteropError> {
+            |_e: Ent, _s: f32, _n: f32| -> Result<[f32; 3], anyhow::Error> {
                 unimplemented_builtin!("getsurfacepoint", 435)
             },
         )
         // `vector(entity e, float s)`
-        .register("getsurfacenormal", |_e: Ent, _s: f32| -> Result<[f32; 3], InteropError> {
+        .register("getsurfacenormal", |_e: Ent, _s: f32| -> Result<[f32; 3], anyhow::Error> {
             unimplemented_builtin!("getsurfacenormal", 436)
         })
         // `string(entity e, float s)`
-        .register("getsurfacetexture", |_e: Ent, _s: f32| -> Result<V<QcString>, InteropError> {
+        .register("getsurfacetexture", |_e: Ent, _s: f32| -> Result<QcString, anyhow::Error> {
             unimplemented_builtin!("getsurfacetexture", 437)
         })
         // `float(entity e, vector p)`
-        .register("getsurfacenearpoint", |_e: Ent, _p: Vec3Arg| -> Result<f32, InteropError> {
+        .register("getsurfacenearpoint", |_e: Ent, _p: Vec3Arg| -> Result<f32, anyhow::Error> {
             unimplemented_builtin!("getsurfacenearpoint", 438)
         })
         // `vector(entity e, float s, vector p)`
         .register(
             "getsurfaceclippedpoint",
-            |_e: Ent, _s: f32, _p: Vec3Arg| -> Result<[f32; 3], InteropError> {
+            |_e: Ent, _s: f32, _p: Vec3Arg| -> Result<[f32; 3], anyhow::Error> {
                 unimplemented_builtin!("getsurfaceclippedpoint", 439)
             },
         )
         // `vector(entity e, float s, float n, float a)`
         .register(
             "getsurfacepointattribute",
-            |_e: Ent, _s: f32, _n: f32, _a: f32| -> Result<[f32; 3], InteropError> {
+            |_e: Ent, _s: f32, _n: f32, _a: f32| -> Result<[f32; 3], anyhow::Error> {
                 unimplemented_builtin!("getsurfacepointattribute", 486)
             },
         )
         // `float(entity e, float s)`
-        .register("getsurfacenumtriangles", |_e: Ent, _s: f32| -> Result<f32, InteropError> {
+        .register("getsurfacenumtriangles", |_e: Ent, _s: f32| -> Result<f32, anyhow::Error> {
             unimplemented_builtin!("getsurfacenumtriangles", 628)
         })
         // `vector(entity e, float s, float n)`
         .register(
             "getsurfacetriangle",
-            |_e: Ent, _s: f32, _n: f32| -> Result<[f32; 3], InteropError> {
+            |_e: Ent, _s: f32, _n: f32| -> Result<[f32; 3], anyhow::Error> {
                 unimplemented_builtin!("getsurfacetriangle", 629)
             },
         );
@@ -105,7 +105,7 @@ pub fn csqc_only_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          _style: f32,
          _cubemapname: S,
          _pflags: f32|
-         -> Result<f32, InteropError> { unimplemented_builtin!("dynamiclight_add", 305) },
+         -> Result<f32, anyhow::Error> { unimplemented_builtin!("dynamiclight_add", 305) },
     )
     // `void(string evname, string evargs, ...)`
     .register(
@@ -118,64 +118,64 @@ pub fn csqc_only_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          _va3: Any,
          _va4: Any,
          _va5: Any|
-         -> Result<(), InteropError> { unimplemented_builtin!("sendevent", 359) },
+         -> Result<(), anyhow::Error> { unimplemented_builtin!("sendevent", 359) },
     )
     // `float()`
-    .register("readbyte", || -> Result<f32, InteropError> {
+    .register("readbyte", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readbyte", 360)
     })
     // `float()`
-    .register("readchar", || -> Result<f32, InteropError> {
+    .register("readchar", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readchar", 361)
     })
     // `float()`
-    .register("readshort", || -> Result<f32, InteropError> {
+    .register("readshort", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readshort", 362)
     })
     // `float()`
-    .register("readlong", || -> Result<f32, InteropError> {
+    .register("readlong", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readlong", 363)
     })
     // `float()`
-    .register("readcoord", || -> Result<f32, InteropError> {
+    .register("readcoord", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readcoord", 364)
     })
     // `float()`
-    .register("readangle", || -> Result<f32, InteropError> {
+    .register("readangle", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readangle", 365)
     })
     // `string()`
-    .register("readstring", || -> Result<V<QcString>, InteropError> {
+    .register("readstring", || -> Result<QcString, anyhow::Error> {
         unimplemented_builtin!("readstring", 366)
     })
     // `float()`
-    .register("readfloat", || -> Result<f32, InteropError> {
+    .register("readfloat", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readfloat", 367)
     })
     // `float()`
-    .register("readentitynum", || -> Result<f32, InteropError> {
+    .register("readentitynum", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readentitynum", 368)
     })
     // `__variant(float entnum, float fieldnum)`
-    .register("getentity", |_entnum: f32, _fieldnum: f32| -> Result<Any, InteropError> {
+    .register("getentity", |_entnum: f32, _fieldnum: f32| -> Result<Any, anyhow::Error> {
         unimplemented_builtin!("getentity", 504)
     })
     // `float(string sample)`
-    .register("soundlength", |_sample: S| -> Result<f32, InteropError> {
+    .register("soundlength", |_sample: S| -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("soundlength", 534)
     })
     // `__double()`
-    .register("readdouble", || -> Result<Any, InteropError> {
+    .register("readdouble", || -> Result<Any, anyhow::Error> {
         unimplemented_builtin!("readdouble", 0)
     })
     // `int()`
-    .register("readint", || -> Result<Any, InteropError> { unimplemented_builtin!("readint", 0) })
+    .register("readint", || -> Result<Any, anyhow::Error> { unimplemented_builtin!("readint", 0) })
     // `__int64()`
-    .register("readint64", || -> Result<Any, InteropError> {
+    .register("readint64", || -> Result<Any, anyhow::Error> {
         unimplemented_builtin!("readint64", 0)
     })
     // `__uint64()`
-    .register("readuint64", || -> Result<Any, InteropError> {
+    .register("readuint64", || -> Result<Any, anyhow::Error> {
         unimplemented_builtin!("readuint64", 0)
     });
 }

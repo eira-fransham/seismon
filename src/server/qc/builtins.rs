@@ -1,19 +1,16 @@
 //! The QuakeC builtins, as defined by Quake's `pr_cmds.c`.
 //!
 //! Builtins are registered by name in the [`SsqcBuiltins`] namespace, along with the
-//! [`core_builtins`] shared with CSQC. Arguments and return values
-//! are converted by `bevy_mod_scripting`: floats are `f32`, vectors are `[f32; 3]`, entities are
-//! references to their `QcEntity` component, strings are `QcString` and field references are
-//! `QcField`.
+//! [`core_builtins`] shared with CSQC. Arguments and return values are converted by
+//! `bevy_qcvm_scripting` (see [`crate::common::qc::stub`]): floats are `f32`, vectors are
+//! `[f32; 3]`, entities are `Entity`s, strings are `QcString` and field references are `QcField`.
 
-use std::{any::TypeId, io::Write as _};
+use std::io::Write as _;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{
-    InteropError, NamespaceBuilder, ReflectBase, ReflectReference, ThreadWorldContainer,
-};
-use bevy_mod_scripting_qcvm::{
-    QcEntity, QcString,
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{
+    QcString,
     qcvm::{BuiltinListDefs, QcDefs},
 };
 use byteorder::{LittleEndian, WriteBytesExt as _};
@@ -31,16 +28,15 @@ use crate::{
     server::{
         MsgDest, ServerCtx,
         error::ServerError,
-        qc::fields::QcTables,
         quake_contents,
         world::{EntityFlags, phys::CollideKind},
     },
 };
 
-pub(crate) fn to_interop(error: ServerError) -> InteropError {
+pub(crate) fn to_interop(error: ServerError) -> anyhow::Error {
     match error {
-        ServerError::Qc { source } => source,
-        other => InteropError::external_boxed(Report(other).to_string().into()),
+        ServerError::Qc { error } => error,
+        other => anyhow::format_err!("{}", Report(other)),
     }
 }
 
@@ -53,58 +49,35 @@ impl std::fmt::Display for Report {
     }
 }
 
-/// Runs `f` with exclusive access to the world.
+/// Runs `f` with exclusive access to the world, for the builtin `call`.
 fn with_ctx<O>(
+    call: &mut QcCall<'_>,
     f: impl FnOnce(&mut ServerCtx<'_>) -> Result<O, ServerError>,
-) -> Result<O, InteropError> {
-    let thread_ctx = ThreadWorldContainer::try_get_context()?;
-    thread_ctx
-        .world
-        .with_world_mut_access_and_then(|world| f(&mut ServerCtx::new(world)).map_err(to_interop))
+) -> Result<O, anyhow::Error> {
+    f(&mut ServerCtx::new(call.world_mut())).map_err(to_interop)
 }
 
-/// The entity that an entity argument refers to.
-fn entity(reference: &ReflectReference) -> Result<Entity, ServerError> {
-    match *reference.base.base_id() {
-        ReflectBase::Component(entity, _)
-            if reference.base.type_id() == TypeId::of::<QcEntity>() =>
-        {
-            Ok(entity)
-        }
-        _ => Err(ServerError::with_msg(format!("Expected an entity, found {reference:?}"))),
-    }
-}
-
-/// A reference to pass an entity to QuakeC.
-fn entity_ref(ctx: &ServerCtx<'_>, entity: Entity) -> ReflectReference {
-    let component = ctx.world.resource::<QcTables>().qc_entity_component;
-    // Safety: `qc_entity_component` is the component ID of `QcEntity`.
-    unsafe {
-        ReflectReference::new_component_ref_by_id(entity, component, TypeId::of::<QcEntity>())
-    }
-}
-
-/// Registers the builtins with `bevy_mod_scripting`.
+/// Registers the builtins in the [`SsqcBuiltins`] namespace.
 pub fn register(world: &mut World) {
     let mut ns = NamespaceBuilder::<SsqcBuiltins>::new_unregistered(world);
     core_builtins(&mut ns);
-    ns.register("setorigin", |e: Ent, origin: Vec3Arg| {
-        with_ctx(|ctx| ctx.set_entity_origin(entity(&e)?, origin.into()))
+    ns.register("setorigin", |call: &mut QcCall, e: Ent, origin: Vec3Arg| {
+        with_ctx(call, |ctx| ctx.set_entity_origin(e, origin.into()))
     })
-    .register("setmodel", |e: Ent, model: S| {
-        with_ctx(|ctx| ctx.set_entity_model(entity(&e)?, model.0))
+    .register("setmodel", |call: &mut QcCall, e: Ent, model: S| {
+        with_ctx(call, |ctx| ctx.set_entity_model(e, model))
     })
-    .register("setsize", |e: Ent, min: Vec3Arg, max: Vec3Arg| {
-        with_ctx(|ctx| ctx.set_entity_size(entity(&e)?, min.into(), max.into()))
+    .register("setsize", |call: &mut QcCall, e: Ent, min: Vec3Arg, max: Vec3Arg| {
+        with_ctx(call, |ctx| ctx.set_entity_size(e, min.into(), max.into()))
     })
-    .register("sound", |e: Ent, channel: f32, sample: S, volume: f32, attenuation: f32| {
-        with_ctx(|ctx| {
-            let entity = entity(&e)?;
+    .register("sound", |call: &mut QcCall, e: Ent, channel: f32, sample: S, volume: f32, attenuation: f32| {
+        with_ctx(call, |ctx| {
+            let entity = e;
             if sample.is_null() {
                 debug!("Tried to start null sound");
                 return Ok(());
             }
-            let sample_name = sample.0.to_string_lossy().unwrap_or_default().into_owned();
+            let sample_name = sample.to_string_lossy().unwrap_or_default().into_owned();
 
             debug!(
                 "Playing sound on {entity}.{channel}: {sample_name} vol {volume} attn {attenuation}"
@@ -113,22 +86,22 @@ pub fn register(world: &mut World) {
             ctx.sound(entity, channel as _, &sample_name, volume, attenuation)
         })
     })
-    .register("traceline", |v1: Vec3Arg, v2: Vec3Arg, kind: f32, e: Ent| {
-        with_ctx(|ctx| builtin_trace_line(ctx, v1.into(), v2.into(), kind, entity(&e)?))
+    .register("traceline", |call: &mut QcCall, v1: Vec3Arg, v2: Vec3Arg, kind: f32, e: Ent| {
+        with_ctx(call, |ctx| builtin_trace_line(ctx, v1.into(), v2.into(), kind, e))
     })
-    .register("checkclient", || {
-        with_ctx(|ctx| {
+    .register("checkclient", |call: &mut QcCall| {
+        with_ctx(call, |ctx| {
             let entity = builtin_check_client(ctx)?;
-            Ok(entity_ref(ctx, entity))
+            Ok(entity)
         })
     })
     .register("precache_sound", precache_sound)
     .register("precache_sound2", precache_sound)
     .register("precache_model", precache_model)
     .register("precache_model2", precache_model)
-    .register("stuffcmd", |e: Ent, s: S| {
-        with_ctx(|ctx| {
-            let entity = entity(&e)?;
+    .register("stuffcmd", |call: &mut QcCall, e: Ent, s: S| {
+        with_ctx(call, |ctx| {
+            let entity = e;
             let text = QString::from(string(&s).to_vec());
 
             let Some(mut dest) = ctx.client_message(entity) else {
@@ -147,10 +120,10 @@ pub fn register(world: &mut World) {
     })
     .register(
         "sprint",
-        |e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), InteropError> {
+        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
             let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
-            with_ctx(|ctx| {
-                let entity = entity(&e)?;
+            with_ctx(call, |ctx| {
+                let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
                     warn!("tried to sprint to a non-client ({entity})");
                     return Ok(());
@@ -162,31 +135,31 @@ pub fn register(world: &mut World) {
             })
         },
     )
-    .register("walkmove", |yaw: f32, dist: f32| with_ctx(|ctx| builtin_walk_move(ctx, yaw, dist)))
+    .register("walkmove", |call: &mut QcCall, yaw: f32, dist: f32| with_ctx(call, |ctx| builtin_walk_move(ctx, yaw, dist)))
     // `droptofloor` is defined with 2 arguments, but every example calls it with none and
     // Quake ignores them.
-    .register("droptofloor", || {
-        with_ctx(|ctx| {
+    .register("droptofloor", |call: &mut QcCall| {
+        with_ctx(call, |ctx| {
             let ent_id = ctx.globals().self_;
             let hit_floor = ctx.drop_entity_to_floor(ent_id)?;
             Ok(hit_floor as u8 as f32)
         })
     })
-    .register("lightstyle", |style: f32, value: S| {
-        with_ctx(|ctx| builtin_lightstyle(ctx, style, value.0))
+    .register("lightstyle", |call: &mut QcCall, style: f32, value: S| {
+        with_ctx(call, |ctx| builtin_lightstyle(ctx, style, value))
     })
-    .register("checkbottom", |e: Ent| {
-        with_ctx(|ctx| Ok(if ctx.check_bottom(entity(&e)?)? { 1. } else { 0. }))
+    .register("checkbottom", |call: &mut QcCall, e: Ent| {
+        with_ctx(call, |ctx| Ok(if ctx.check_bottom(e)? { 1. } else { 0. }))
     })
-    .register("pointcontents", |pos: Vec3Arg| {
-        with_ctx(|ctx| Ok(quake_contents(ctx.point_contents(pos.into()))))
+    .register("pointcontents", |call: &mut QcCall, pos: Vec3Arg| {
+        with_ctx(call, |ctx| Ok(quake_contents(ctx.point_contents(pos.into()))))
     })
     // TODO: This always just emulates the `noaim` client option (or `sv_aim 1`), we should
     // implement aim properly. Without autoaim, Quake returns `v_forward`, which QuakeC sets
     // with `makevectors(self.v_angle)` before calling `aim`.
-    .register("aim", |_e: Ent, _speed: f32| with_ctx(|ctx| Ok(ctx.globals().v_forward.to_array())))
-    .register("particle", |origin: Vec3Arg, direction: Vec3Arg, color: f32, count: f32| {
-        with_ctx(|ctx| {
+    .register("aim", |call: &mut QcCall, _e: Ent, _speed: f32| with_ctx(call, |ctx| Ok(ctx.globals().v_forward.to_array())))
+    .register("particle", |call: &mut QcCall, origin: Vec3Arg, direction: Vec3Arg, color: f32, count: f32| {
+        with_ctx(call, |ctx| {
             ctx.level_mut().broadcast.push(ServerCmd::Particle {
                 origin: origin.into(),
                 direction: direction.into(),
@@ -196,48 +169,48 @@ pub fn register(world: &mut World) {
             Ok(())
         })
     })
-    .register("ChangeYaw", || {
-        with_ctx(|ctx| {
+    .register("ChangeYaw", |call: &mut QcCall| {
+        with_ctx(call, |ctx| {
             let self_id = ctx.globals().self_;
             ctx.change_yaw(self_id)
         })
     })
-    .register("WriteByte", |to: f32, value: f32| {
-        write(to, |dest, _| Ok(dest.raw().write_u8(value as i32 as u8)?))
+    .register("WriteByte", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, _| Ok(dest.raw().write_u8(value as i32 as u8)?))
     })
-    .register("WriteChar", |to: f32, value: f32| {
-        write(to, |dest, _| Ok(dest.raw().write_i8(value as i32 as i8)?))
+    .register("WriteChar", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, _| Ok(dest.raw().write_i8(value as i32 as i8)?))
     })
-    .register("WriteShort", |to: f32, value: f32| {
-        write(to, |dest, _| Ok(dest.raw().write_i16::<LittleEndian>(value as i32 as i16)?))
+    .register("WriteShort", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, _| Ok(dest.raw().write_i16::<LittleEndian>(value as i32 as i16)?))
     })
-    .register("WriteLong", |to: f32, value: f32| {
-        write(to, |dest, _| Ok(dest.raw().write_i32::<LittleEndian>(value as i32)?))
+    .register("WriteLong", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, _| Ok(dest.raw().write_i32::<LittleEndian>(value as i32)?))
     })
-    .register("WriteCoord", |to: f32, value: f32| {
-        write(to, |dest, protocol| {
+    .register("WriteCoord", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, protocol| {
             dest.raw().write_coord(protocol, value);
             Ok(())
         })
     })
-    .register("WriteAngle", |to: f32, value: f32| {
-        write(to, |dest, protocol| {
+    .register("WriteAngle", |call: &mut QcCall, to: f32, value: f32| {
+        write(call, to, |dest, protocol| {
             dest.raw().write_angle(protocol, value);
             Ok(())
         })
     })
-    .register("WriteString", |to: f32, s: S| {
+    .register("WriteString", |call: &mut QcCall, to: f32, s: S| {
         let bytes = string(&s).to_vec();
-        write(to, move |dest, _| {
+        write(call, to, move |dest, _| {
             let mut raw = dest.raw();
             raw.write_all(&bytes)?;
             raw.write_u8(0)?;
             Ok(())
         })
     })
-    .register("WriteEntity", |to: f32, e: Ent| {
-        let target = entity(&e).map_err(to_interop)?;
-        with_ctx(|ctx| {
+    .register("WriteEntity", |call: &mut QcCall, to: f32, e: Ent| {
+        let target = e;
+        with_ctx(call, |ctx| {
             let edict = ctx.edict(target)?;
             write_dest(ctx, to, |dest, protocol| {
                 dest.raw().write_entity(protocol, edict as _);
@@ -245,10 +218,10 @@ pub fn register(world: &mut World) {
             })
         })
     })
-    .register("movetogoal", |dist: f32| with_ctx(|ctx| builtin_move_to_goal(ctx, dist)))
-    .register("makestatic", |e: Ent| with_ctx(|ctx| builtin_make_static(ctx, entity(&e)?)))
-    .register("changelevel", |level: S| {
-        with_ctx(|ctx| {
+    .register("movetogoal", |call: &mut QcCall, dist: f32| with_ctx(call, |ctx| builtin_move_to_goal(ctx, dist)))
+    .register("makestatic", |call: &mut QcCall, e: Ent| with_ctx(call, |ctx| builtin_make_static(ctx, e)))
+    .register("changelevel", |call: &mut QcCall, level: S| {
+        with_ctx(call, |ctx| {
             // Equivalent to `PF_changelevel`: only the first call in a level counts, as
             // QuakeC may call this several times before the level actually changes.
             if ctx.level().changelevel_issued {
@@ -266,10 +239,10 @@ pub fn register(world: &mut World) {
     })
     .register(
         "centerprint",
-        |e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), InteropError> {
+        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
             let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
-            with_ctx(|ctx| {
-                let entity = entity(&e)?;
+            with_ctx(call, |ctx| {
+                let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
                     warn!("tried to centerprint to a non-client ({entity})");
                     return Ok(());
@@ -281,13 +254,13 @@ pub fn register(world: &mut World) {
             })
         },
     )
-    .register("ambientsound", |origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
-        with_ctx(|ctx| {
+    .register("ambientsound", |call: &mut QcCall, origin: Vec3Arg, sample: S, volume: f32, attenuation: f32| {
+        with_ctx(call, |ctx| {
             let volume = (volume * 255.) as _;
             let attenuation = (attenuation * 64.) as _;
 
-            let Some(sound_id) = ctx.level().sound_id(sample.0.clone()) else {
-                error!("Cannot find sound {} in precache", sample.0);
+            let Some(sound_id) = ctx.level().sound_id(sample.clone()) else {
+                error!("Cannot find sound {} in precache", sample);
                 return Ok(());
             };
 
@@ -303,10 +276,10 @@ pub fn register(world: &mut World) {
             Ok(())
         })
     })
-    .register("setspawnparms", |e: Ent| {
-        with_ctx(|ctx| {
+    .register("setspawnparms", |call: &mut QcCall, e: Ent| {
+        with_ctx(call, |ctx| {
             let parms = ctx
-                .client_spawn_params(entity(&e)?)
+                .client_spawn_params(e)
                 .ok_or_else(|| ServerError::with_msg("setspawnparms: entity is not a client"))?;
             ctx.globals_mut().set_parms(parms);
             Ok(())
@@ -314,22 +287,22 @@ pub fn register(world: &mut World) {
     });
 }
 
-fn precache_sound(s: S) -> Result<S, InteropError> {
-    with_ctx(|ctx| {
-        ctx.level_mut().sound_precache.precache(s.0.clone())?;
+fn precache_sound(call: &mut QcCall<'_>, s: S) -> Result<S, anyhow::Error> {
+    with_ctx(call, |ctx| {
+        ctx.level_mut().sound_precache.precache(s.clone())?;
         Ok(())
     })?;
 
     Ok(s)
 }
 
-fn precache_model(s: S) -> Result<S, InteropError> {
-    with_ctx(|ctx| {
+fn precache_model(call: &mut QcCall<'_>, s: S) -> Result<S, anyhow::Error> {
+    with_ctx(call, |ctx| {
         // TODO: disable precaching after server is active
-        if ctx.level().model_id(s.0.clone()).is_none() {
-            ctx.level_mut().model_precache.precache(s.0.clone())?;
+        if ctx.level().model_id(s.clone()).is_none() {
+            ctx.level_mut().model_precache.precache(s.clone())?;
         }
-        if let Some(index) = ctx.level().model_id(s.0.clone()) {
+        if let Some(index) = ctx.level().model_id(s.clone()) {
             crate::server::load_brush_model(ctx.world, index);
         }
         Ok(())
@@ -364,10 +337,11 @@ fn write_dest(
 }
 
 fn write(
+    call: &mut QcCall<'_>,
     to: f32,
     f: impl FnOnce(&mut ServerMessageBuf, &dyn NetProtocol) -> Result<(), ServerError>,
-) -> Result<(), InteropError> {
-    with_ctx(|ctx| write_dest(ctx, to, f))
+) -> Result<(), anyhow::Error> {
+    with_ctx(call, |ctx| write_dest(ctx, to, f))
 }
 
 fn builtin_trace_line(
@@ -606,7 +580,6 @@ impl SeismonExtension for StatsExtension {
 
 #[cfg(test)]
 mod tests {
-    use bevy_mod_scripting::bindings::AppScriptFunctionRegistry;
 
     use super::*;
 
@@ -614,10 +587,12 @@ mod tests {
     fn extension_builtins_are_registered() {
         let mut app = App::new();
         super::super::register_builtins(&mut app);
-        let registry = app.world().resource::<AppScriptFunctionRegistry>().read();
-        let names = registry
-            .iter_type(TypeId::of::<SsqcBuiltins>())
-            .map(|(key, _)| key.name.to_string())
+        let names = app
+            .world()
+            .resource::<bevy_qcvm_scripting::QcBuiltinRegistry>()
+            .iter_namespace::<SsqcBuiltins>()
+            .into_iter()
+            .map(|(name, _)| name.into_owned())
             .collect::<Vec<_>>();
         for builtin in crate::common::qc::ext::ext_builtin_names()
             .iter()

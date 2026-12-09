@@ -3,8 +3,8 @@
 //! CSQC sets are kept, so that it sees them again, as in FTEQW's `pr_clcmd.c`.
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::common::qc::{
     stub::{S, string},
@@ -91,9 +91,10 @@ impl HostCache {
 }
 
 fn with_cache<O>(
+    call: &mut QcCall<'_>,
     f: impl FnOnce(&mut HostCache) -> O,
-) -> Result<O, bevy_mod_scripting::bindings::InteropError> {
-    with_vm_ctx(|ctx| {
+) -> Result<O, anyhow::Error> {
+    with_vm_ctx(call, |ctx| {
         let mut entity = ctx.world.entity_mut(ctx.root);
         let mut entry = entity.entry::<HostCache>().or_default();
         Ok(f(&mut entry.get_mut()))
@@ -101,30 +102,32 @@ fn with_cache<O>(
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("gethostcachevalue", |kind: f32| with_cache(|cache| cache.value(kind)))
-        // There are no hosts.
-        .register("gethostcachestring", |_field: f32, _host: f32| V(QcString::NULL))
-        .register("gethostcachenumber", |_field: f32, _host: f32| 0.)
-        .register("gethostcacheindexforkey", |key: S| {
-            with_cache(|cache| cache.key(&String::from_utf8_lossy(string(&key))))
+    ns.register("gethostcachevalue", |call: &mut QcCall, kind: f32| {
+        with_cache(call, |cache| cache.value(kind))
+    })
+    // There are no hosts.
+    .register("gethostcachestring", |_field: f32, _host: f32| QcString::NULL)
+    .register("gethostcachenumber", |_field: f32, _host: f32| 0.)
+    .register("gethostcacheindexforkey", |call: &mut QcCall, key: S| {
+        with_cache(call, |cache| cache.key(&String::from_utf8_lossy(string(&key))))
+    })
+    .register("addwantedhostcachekey", |call: &mut QcCall, key: S| {
+        with_cache(call, |cache| {
+            cache.key(&String::from_utf8_lossy(string(&key)));
         })
-        .register("addwantedhostcachekey", |key: S| {
-            with_cache(|cache| {
-                cache.key(&String::from_utf8_lossy(string(&key)));
-            })
+    })
+    .register("sethostcachesort", |call: &mut QcCall, field: f32, descending: f32| {
+        with_cache(call, |cache| {
+            cache.sort_field = field;
+            cache.sort_descending = descending != 0.;
         })
-        .register("sethostcachesort", |field: f32, descending: f32| {
-            with_cache(|cache| {
-                cache.sort_field = field;
-                cache.sort_descending = descending != 0.;
-            })
-        })
-        // Masks only filter servers, and there are none.
-        .register("resethostcachemasks", || {})
-        .register("sethostcachemaskstring", |_mask: f32, _field: f32, _s: S, _op: f32| {})
-        .register("sethostcachemasknumber", |_mask: f32, _field: f32, _n: f32, _op: f32| {})
-        .register("resorthostcache", || {})
-        .register("refreshhostcache", |_purge: f32| {});
+    })
+    // Masks only filter servers, and there are none.
+    .register("resethostcachemasks", || {})
+    .register("sethostcachemaskstring", |_mask: f32, _field: f32, _s: S, _op: f32| {})
+    .register("sethostcachemasknumber", |_mask: f32, _field: f32, _n: f32, _op: f32| {})
+    .register("resorthostcache", || {})
+    .register("refreshhostcache", |_purge: f32| {});
 }
 
 #[cfg(test)]

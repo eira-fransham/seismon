@@ -24,8 +24,7 @@ use bevy_mod_commands::{
     CName, Cmd, CmdName, CommandOutput, ConsoleError, CvarCache, CvarCacheExt as _, CvarValue,
     OutputType, PendingCommands, Registry, RunCmd, UnhandledCmd, registry_entity,
 };
-use bevy_mod_scripting::asset::ScriptAsset;
-use bevy_mod_scripting_qcvm::{QcOwnedBy, QcString};
+use bevy_qcvm_scripting::{QcOwnedBy, QcProgs, QcString};
 
 use crate::{
     common::{
@@ -419,7 +418,7 @@ pub struct PendingLevel {
     /// The path of the map, e.g. `maps/e1m1.bsp`.
     map_name: String,
     bsp: Handle<Shared<Bsp>>,
-    progs: Handle<ScriptAsset>,
+    progs: Handle<QcProgs>,
     /// The worldspawn entity, once the VM has been attached to it.
     worldspawn: Option<Entity>,
     /// The state carried over from the previous level (for `changelevel` and `restart`), or `None`
@@ -1674,7 +1673,7 @@ pub mod systems {
     use std::sync::Arc;
 
     use bevy::{asset::LoadState, ecs::system::SystemState};
-    use bevy_mod_scripting_qcvm::{QcEntity, QcWorldspawn};
+    use bevy_qcvm_scripting::{QcEntity, QcWorldspawn};
 
     use crate::{
         common::{
@@ -1874,7 +1873,7 @@ pub mod systems {
         }
 
         if !world.resource::<Assets<Shared<Bsp>>>().contains(&pending.bsp)
-            || !world.resource::<Assets<ScriptAsset>>().contains(&pending.progs)
+            || !world.resource::<Assets<QcProgs>>().contains(&pending.progs)
         {
             return Ok(());
         }

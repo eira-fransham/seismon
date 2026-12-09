@@ -1,9 +1,8 @@
 //! Maths builtins (`sin`, `min`, `vectorvectors` etc.), as in FTEQW's `pr_bgcmd.c`.
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
-use bevy_mod_scripting_qcvm::builtin_argc;
-use bevy_mod_scripting_qcvm::qcvm::{BuiltinListDefs, QcDefs};
+use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::common::qc::{QcValue, extension::SeismonExtension, stub::Vec3Arg, with_vm_ctx};
 
@@ -116,16 +115,22 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         .register("atan", f32::atan)
         .register("atan2", f32::atan2)
         .register("pow", f32::powf)
-        .register("log", |v: f32, base: f32| {
+        .register("log", |call: &mut QcCall, v: f32, base: f32| {
             let r = f64::from(v).ln();
-            (if builtin_argc() > 1 { r / f64::from(base).ln() } else { r }) as f32
+            (if call.argc() > 1 { r / f64::from(base).ln() } else { r }) as f32
         })
-        .register("min", |a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
-            min_max(&[a, b, c, d, e, f, g, h], builtin_argc(), false)
-        })
-        .register("max", |a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
-            min_max(&[a, b, c, d, e, f, g, h], builtin_argc(), true)
-        })
+        .register(
+            "min",
+            |call: &mut QcCall, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
+                min_max(&[a, b, c, d, e, f, g, h], call.argc(), false)
+            },
+        )
+        .register(
+            "max",
+            |call: &mut QcCall, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
+                min_max(&[a, b, c, d, e, f, g, h], call.argc(), true)
+            },
+        )
         .register("bound", bound)
         .register("mod", modulo)
         .register("bitshift", bitshift)
@@ -133,8 +138,8 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         .register("crossproduct", |a: Vec3Arg, b: Vec3Arg| {
             Vec3::from(a).cross(Vec3::from(b)).to_array()
         })
-        .register("randomvec", || {
-            with_vm_ctx(|ctx| {
+        .register("randomvec", |call: &mut QcCall| {
+            with_vm_ctx(call, |ctx| {
                 // `PF_randomvector`: a random point in the unit sphere.
                 loop {
                     let mut axis = || ctx.storage.random(ctx.world) * 2. - 1.;
@@ -145,8 +150,8 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 }
             })
         })
-        .register("vectorvectors", |dir: Vec3Arg| {
-            with_vm_ctx(|ctx| {
+        .register("vectorvectors", |call: &mut QcCall, dir: Vec3Arg| {
+            with_vm_ctx(call, |ctx| {
                 let (forward, right, up) = vector_vectors(dir.into());
                 ctx.set_global("v_forward", QcValue::Vector(forward))?;
                 ctx.set_global("v_right", QcValue::Vector(right))?;

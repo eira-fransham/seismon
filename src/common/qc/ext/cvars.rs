@@ -2,9 +2,9 @@
 
 use bevy::prelude::*;
 use bevy_mod_commands::{CmdKind, Registry};
-use bevy_mod_scripting::bindings::{NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::qcvm::{BuiltinListDefs, QcDefs};
-use bevy_mod_scripting_qcvm::{QcString, builtin_argc};
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use super::qc_string;
 use crate::common::{
@@ -123,10 +123,10 @@ impl SeismonExtension for CvarExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("registercvar", |name: S, value: S, _flags: f32| {
+    ns.register("registercvar", |call: &mut QcCall, name: S, value: S, _flags: f32| {
         // FTEQW ignores the default value unless the flags are passed too.
-        let value = if builtin_argc() > 2 { lossy(&value) } else { String::new() };
-        with_vm_ctx(|ctx| {
+        let value = if call.argc() > 2 { lossy(&value) } else { String::new() };
+        with_vm_ctx(call, |ctx| {
             let mut registry = ctx.registry_mut()?;
             let name = lossy(&name);
             if registry.contains(&name) {
@@ -136,8 +136,8 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(1.)
         })
     })
-    .register("cvar_string", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar_string", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = lossy(&name);
             let value = ctx
                 .registry()?
@@ -146,32 +146,32 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 .or_else(|| ctx.fallback_cvar(&name).cloned());
             Ok(match value {
                 Some(value) => qc_string(value.to_string()),
-                None => V(QcString::from("")),
+                None => QcString::from(""),
             })
         })
     })
-    .register("cvar_defstring", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar_defstring", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let registry = ctx.registry()?;
             Ok(match registry.get_cvar(lossy(&name)) {
                 Some(cvar) => qc_string(cvar.default.to_string()),
-                None => V(QcString::from("")),
+                None => QcString::from(""),
             })
         })
     })
-    .register("cvar_description", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar_description", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let registry = ctx.registry()?;
             Ok(match registry.get(lossy(&name)) {
                 Some(command) if matches!(command.kind, CmdKind::Cvar { .. }) => {
                     qc_string(command.help.as_bytes())
                 }
-                _ => V(QcString::from("")),
+                _ => QcString::from(""),
             })
         })
     })
-    .register("cvar_type", |name: S| {
-        with_vm_ctx(|ctx| {
+    .register("cvar_type", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| {
             let name = lossy(&name);
             let flags = match cvar_type_flags(ctx.registry()?, &name) {
                 0 if ctx.fallback_cvar(&name).is_some() => cvar_type::EXISTS | cvar_type::ENGINE,
@@ -180,14 +180,14 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(flags as f32)
         })
     })
-    .register("checkcommand", |name: S| {
-        with_vm_ctx(|ctx| Ok(check_command(ctx.registry()?, &lossy(&name))))
+    .register("checkcommand", |call: &mut QcCall, name: S| {
+        with_vm_ctx(call, |ctx| Ok(check_command(ctx.registry()?, &lossy(&name))))
     })
-    .register("print", |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
+    .register("print", |call: &mut QcCall, a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
         let args = [&a, &b, &c, &d, &e, &f, &g, &h];
-        let count = builtin_argc().clamp(1, args.len());
+        let count = call.argc().clamp(1, args.len());
         let text = args[..count].iter().flat_map(|s| string(s)).copied().collect::<Vec<_>>();
-        with_vm_ctx(|ctx| {
+        with_vm_ctx(call, |ctx| {
             let console = ctx.console()?;
             console_print(ctx.world, console, &text);
             Ok(())

@@ -15,8 +15,7 @@
 mod common;
 
 use bevy::prelude::*;
-use bevy_mod_scripting::asset::ScriptAsset;
-use bevy_mod_scripting_qcvm::{QcEntity, QcOwnedBy, QcVmEntities};
+use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcProgs, QcVmEntities};
 use common::{MAX_LOAD_FRAMES, TestApp, build_app_with_setup, quake_dir};
 use seismon::{
     client::csqc::{
@@ -47,10 +46,10 @@ fn load_map(app: &mut TestApp, map: &str) {
 /// Loads id1's `progs.dat` as CSQC, as `advance_csqc_load` would (other than checking which entry
 /// points it defines).
 fn load_csqc(app: &mut App) -> Entity {
-    let handle: Handle<ScriptAsset> = app.world().resource::<AssetServer>().load("progs.dat");
+    let handle: Handle<QcProgs> = app.world().resource::<AssetServer>().load("progs.dat");
     for frame in 0.. {
         assert!(frame < MAX_LOAD_FRAMES, "progs.dat didn't load");
-        if app.world().resource::<Assets<ScriptAsset>>().contains(&handle) {
+        if app.world().resource::<Assets<QcProgs>>().contains(&handle) {
             break;
         }
         app.update();

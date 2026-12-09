@@ -9,7 +9,7 @@ use std::{
 };
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::QcString;
+use bevy_qcvm_scripting::QcString;
 use hashbrown::HashMap;
 use seismon_utils::{duration_from_f32, duration_to_f32};
 

@@ -1,7 +1,6 @@
 //! Errors from running the server.
 
 use bevy_mod_commands::ConsoleError;
-use bevy_mod_scripting::bindings::InteropError;
 use snafu::{Backtrace, prelude::*};
 
 use crate::{
@@ -30,13 +29,19 @@ pub enum ServerError {
     #[snafu(context(false))]
     Precache { source: PrecacheError, backtrace: Backtrace },
     /// An error running QuakeC (including errors raised by QuakeC itself with `error`).
-    #[snafu(context(false), display("{source}"))]
-    Qc { source: InteropError },
+    #[snafu(display("{error:#}"))]
+    Qc { error: anyhow::Error },
     /// An entity which doesn't exist (e.g. because it was removed) was accessed.
     #[snafu(display("no such entity: {entity}"))]
     NoSuchEntity { entity: bevy::ecs::entity::Entity, backtrace: Backtrace },
     #[snafu(display("{message}"))]
     Other { message: String, backtrace: Backtrace },
+}
+
+impl From<anyhow::Error> for ServerError {
+    fn from(error: anyhow::Error) -> Self {
+        ServerError::Qc { error }
+    }
 }
 
 impl ServerError {

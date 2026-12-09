@@ -6,7 +6,7 @@
 //! files and searches, in a [`QcFiles`] on its worldspawn.
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
+use bevy_qcvm_scripting::NamespaceBuilder;
 
 use crate::common::qc::{
     extension::SeismonExtension,
@@ -79,13 +79,10 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         warn!("buf_writefile: files are read-only");
         0.
     })
-    .register(
-        "writetofile",
-        |file: f32, _e: Ent| -> Result<(), bevy_mod_scripting::bindings::InteropError> {
-            // No file can be open for writing.
-            Err(qc_error(format!("writetofile: file {file} is not open for writing")))
-        },
-    )
+    .register("writetofile", |file: f32, _e: Ent| -> Result<(), anyhow::Error> {
+        // No file can be open for writing.
+        Err(qc_error(format!("writetofile: file {file} is not open for writing")))
+    })
     .register("uri_get", |uri: S, _id: f32, _mime: S, _data: S| {
         warn!(
             "uri_get: can't fetch {:?}, there's no HTTP client",

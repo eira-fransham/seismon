@@ -1,32 +1,33 @@
 //! Argument types and helpers for builtins, and stubs for builtins that aren't implemented yet.
 //!
-//! Builtins receive arguments as converted by `bevy_mod_scripting`: floats are `f32`, vectors are
-//! [`Vec3Arg`], entities are references to their `QcEntity` component ([`Ent`]), strings are
-//! [`S`], field references are [`Fld`] and functions are [`Func`]. Types that QuakeC can't
-//! represent natively (FTEQW's `int`, `__uint`, `__variant` etc.) are [`Any`] for now.
+//! Builtins receive arguments as converted by `bevy_qcvm_scripting`: floats are `f32`, vectors
+//! are [`Vec3Arg`], entities are [`Ent`]s, strings are [`S`], field references are [`Fld`] and
+//! functions are [`Func`]. Types that QuakeC can't represent natively (FTEQW's `int`, `__uint`,
+//! `__variant` etc.) are [`Any`] for now. Builtins that need the world take a `&mut QcCall`
+//! first.
 //!
 //! Builtins that are passed a removed entity don't run and return zero, unless they take it as a
 //! [`MaybeRemoved`]. That's for builtins that only use the entity as an edict number to continue
 //! from, like `find` and `nextent`.
 
-use bevy_mod_scripting::bindings::{DynamicScriptFunction, ReflectReference, ScriptValue, V};
-pub use bevy_mod_scripting_qcvm::MaybeRemoved;
-use bevy_mod_scripting_qcvm::{QcField, QcString};
+use bevy::ecs::entity::Entity;
+pub use bevy_qcvm_scripting::MaybeRemoved;
+use bevy_qcvm_scripting::{QcField, QcFunction, QcString, Value};
 use seismon_utils::QString;
 
 /// A string argument.
-pub type S = V<QcString>;
+pub type S = QcString;
 /// An entity argument.
-pub type Ent = ReflectReference;
+pub type Ent = Entity;
 /// A vector argument.
 pub type Vec3Arg = [f32; 3];
 /// A field reference argument (`.float` etc.).
-pub type Fld = V<QcField>;
+pub type Fld = QcField;
 /// A function argument. The null function is `None`.
-pub type Func = Option<DynamicScriptFunction>;
+pub type Func = Option<QcFunction>;
 /// An argument of a type that QuakeC can't represent natively (e.g. FTEQW's `int` or
 /// `__variant`), which is passed as an untyped scalar.
-pub type Any = ScriptValue;
+pub type Any = Value;
 
 /// The bytes of a string argument (empty for the null string).
 pub fn string(s: &S) -> &[u8] {
@@ -56,7 +57,7 @@ macro_rules! todo_builtin {
             bevy::log::error!("{ERROR_MSG}");
         }
 
-        Ok::<(), bevy_mod_scripting::bindings::InteropError>(())
+        Ok::<(), anyhow::Error>(())
     }};
 }
 pub(crate) use todo_builtin;
@@ -65,14 +66,10 @@ pub(crate) use todo_builtin;
 /// never panics: the VM that called it is expected to handle the error.
 macro_rules! unimplemented_builtin {
     ($name:literal, $number:literal) => {
-        Err(bevy_mod_scripting::bindings::InteropError::external_boxed(
-            concat!("unimplemented builtin `", $name, "` (#", $number, ")").into(),
-        ))
+        Err(anyhow::format_err!(concat!("unimplemented builtin `", $name, "` (#", $number, ")")))
     };
     ($name:literal) => {
-        Err(bevy_mod_scripting::bindings::InteropError::external_boxed(
-            concat!("unimplemented unnumbered builtin `", $name, "`").into(),
-        ))
+        Err(anyhow::format_err!(concat!("unimplemented unnumbered builtin `", $name, "`")))
     };
 }
 #[allow(unused_imports)]

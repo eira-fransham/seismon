@@ -884,7 +884,7 @@ dependencies = [
  "log",
  "thiserror 2.0.21",
  "tracing",
- "variadics_please 2.0.0",
+ "variadics_please",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1065,7 +1065,7 @@ dependencies = [
  "itertools 0.14.0",
  "serde",
  "thiserror 2.0.21",
- "variadics_please 2.0.0",
+ "variadics_please",
 ]
 
 [[package]]
@@ -1170,7 +1170,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
- "variadics_please 2.0.0",
+ "variadics_please",
 ]
 
 [[package]]
@@ -1657,7 +1657,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
- "variadics_please 2.0.0",
+ "variadics_please",
  "wgpu-types",
 ]
 
@@ -1696,7 +1696,7 @@ dependencies = [
  "rand 0.10.4",
  "serde",
  "thiserror 2.0.21",
- "variadics_please 2.0.0",
+ "variadics_please",
 ]
 
 [[package]]
@@ -1806,215 +1806,6 @@ dependencies = [
  "serde_json",
  "snafu",
  "tokio",
-]
-
-[[package]]
-name = "bevy_mod_scripting"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee5d38809eb38a676116e09118540ff46174242e145abc3d746f650e8c6675d8"
-dependencies = [
- "bevy_app",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_bindings",
- "bevy_mod_scripting_bindings_domain",
- "bevy_mod_scripting_core",
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "bevy_mod_scripting_functions",
- "bevy_mod_scripting_script",
-]
-
-[[package]]
-name = "bevy_mod_scripting_asset"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285293992aa4465271f6cca6aae38f40d060d169f76e0e276bb79716fc8fe2cc"
-dependencies = [
- "bevy_asset",
- "bevy_log",
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "bevy_reflect",
- "serde",
-]
-
-[[package]]
-name = "bevy_mod_scripting_bindings"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abb08ad39d55ecf02265f0161382475117b0ace15e8798d66674639c53d1bc13"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_ecs",
- "bevy_log",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_bindings_domain",
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "bevy_mod_scripting_script",
- "bevy_mod_scripting_world",
- "bevy_platform",
- "bevy_reflect",
- "bevy_system_reflection",
- "equivalent",
- "itertools 0.14.0",
- "nonmax",
- "parking_lot",
- "profiling",
- "serde",
- "smallvec",
- "variadics_please 1.1.0",
-]
-
-[[package]]
-name = "bevy_mod_scripting_bindings_domain"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94959c1df4b9b38458a4ab0aee21bd1d31cc48f5e0903c5964b29adc827dc4aa"
-dependencies = [
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "serde",
-]
-
-[[package]]
-name = "bevy_mod_scripting_core"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e328b4202bcfdb837ee8b1c084327931102f4688ef72bb58ebbd8695a2deeca7"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_diagnostic",
- "bevy_ecs",
- "bevy_log",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_bindings",
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "bevy_mod_scripting_script",
- "bevy_mod_scripting_world",
- "bevy_platform",
- "bevy_reflect",
- "bevy_system_reflection",
- "bevy_time",
- "bevy_utils",
- "equivalent",
- "fixedbitset",
- "indexmap",
- "itertools 0.14.0",
- "parking_lot",
- "profiling",
- "serde",
- "smallvec",
- "uuid",
- "variadics_please 1.1.0",
-]
-
-[[package]]
-name = "bevy_mod_scripting_derive"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b3f43c04e913962258f5429b8376387b36ef287aac67b87b289eb308515bbe2"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "bevy_mod_scripting_display"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b126f00979c78e11ae048e4ef0880e75b13d06165134d71b467ce4960bf3c6e"
-dependencies = [
- "bevy_asset",
- "bevy_ecs",
- "bevy_mod_scripting_world",
- "bevy_platform",
- "bevy_reflect",
- "bevy_utils",
- "parking_lot",
-]
-
-[[package]]
-name = "bevy_mod_scripting_functions"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9c50474ebe36ad1dadb804e90de8e4f71fd5218fac555545ea66bf73f0d7fd1"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_ecs",
- "bevy_log",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_bindings",
- "bevy_mod_scripting_bindings_domain",
- "bevy_mod_scripting_core",
- "bevy_mod_scripting_derive",
- "bevy_mod_scripting_display",
- "bevy_mod_scripting_script",
- "bevy_mod_scripting_world",
- "bevy_platform",
- "bevy_reflect",
- "bevy_system_reflection",
- "profiling",
-]
-
-[[package]]
-name = "bevy_mod_scripting_qcvm"
-version = "0.5.0"
-source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#8376fa0f27e4a0294e968fb9aadbe76a8fae95e7"
-dependencies = [
- "bevy_app",
- "bevy_asset",
- "bevy_ecs",
- "bevy_log",
- "bevy_math",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_bindings",
- "bevy_mod_scripting_core",
- "bevy_mod_scripting_display",
- "bevy_mod_scripting_script",
- "bevy_mod_scripting_world",
- "bevy_platform",
- "bevy_reflect",
- "hashbrown 0.16.1",
- "itertools 0.14.0",
- "num",
- "parking_lot",
- "qcvm",
-]
-
-[[package]]
-name = "bevy_mod_scripting_script"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b493e36425a379e4842d8cc6033cd0e3ff01c71b41afdc6937731b68a80edec"
-dependencies = [
- "bevy_asset",
- "bevy_ecs",
- "bevy_mod_scripting_asset",
- "bevy_mod_scripting_display",
- "bevy_reflect",
-]
-
-[[package]]
-name = "bevy_mod_scripting_world"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27fdb4b970d91470d6f3423b66ea1733d9199fa995c0084bb25f620da5e556ea"
-dependencies = [
- "bevy_ecs",
- "bevy_log",
- "bevy_platform",
- "bevy_reflect",
- "fixedbitset",
- "parking_lot",
- "profiling",
- "smallvec",
 ]
 
 [[package]]
@@ -2181,6 +1972,22 @@ version = "0.20.1"
 source = "git+https://github.com/eira-fransham/bevy.git?branch=deduplicate-lightmap-slots-0.20.1#dcedeabce86ce282daf15366d888c8183c2f0ab0"
 
 [[package]]
+name = "bevy_qcvm_scripting"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_reflect",
+ "hashbrown 0.16.1",
+ "parking_lot",
+ "qcvm",
+]
+
+[[package]]
 name = "bevy_reflect"
 version = "0.20.1"
 source = "git+https://github.com/eira-fransham/bevy.git?branch=deduplicate-lightmap-slots-0.20.1#dcedeabce86ce282daf15366d888c8183c2f0ab0"
@@ -2204,7 +2011,7 @@ dependencies = [
  "smol_str",
  "thiserror 2.0.21",
  "uuid",
- "variadics_please 2.0.0",
+ "variadics_please",
  "wgpu-types",
 ]
 
@@ -2272,7 +2079,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracy-client",
- "variadics_please 2.0.0",
+ "variadics_please",
  "wasm-bindgen",
  "weak-table",
  "web-sys",
@@ -2309,7 +2116,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "tracing",
- "variadics_please 2.0.0",
+ "variadics_please",
 ]
 
 [[package]]
@@ -2468,7 +2275,7 @@ dependencies = [
  "bevy_state_macros",
  "bevy_utils",
  "log",
- "variadics_please 2.0.0",
+ "variadics_please",
 ]
 
 [[package]]
@@ -2479,19 +2286,6 @@ dependencies = [
  "bevy_macro_utils",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "bevy_system_reflection"
-version = "0.24.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36eb2b4a3f2401136cddb0214ee301a9cba096e5b92a859758b788b837491bc1"
-dependencies = [
- "bevy_ecs",
- "bevy_log",
- "bevy_platform",
- "bevy_reflect",
- "dot-writer",
 ]
 
 [[package]]
@@ -4021,12 +3815,6 @@ checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
 ]
-
-[[package]]
-name = "dot-writer"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2f7a508d3f95b7cb559acf2231c7efad02fe04061d3165b12513c2dbcc77af0"
 
 [[package]]
 name = "downcast-rs"
@@ -7351,7 +7139,6 @@ dependencies = [
 [[package]]
 name = "qcvm"
 version = "0.5.1"
-source = "git+https://github.com/eira-fransham/bevy_mod_scripting_qcvm.git?branch=jit#8376fa0f27e4a0294e968fb9aadbe76a8fae95e7"
 dependencies = [
  "anyhow",
  "arc-slice",
@@ -7381,8 +7168,6 @@ dependencies = [
 [[package]]
 name = "qcvm-defs-csqc"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9bd60f0a16eade051b5a51f1b6fb4d817e07937ec58a2107af0e2ecc1ae0d3f"
 dependencies = [
  "qcvm",
  "qcvm-defs-quake1",
@@ -7392,8 +7177,6 @@ dependencies = [
 [[package]]
 name = "qcvm-defs-quake1"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ae7248afc760da48e9deae4a647c2bcd56bcfbf97070ba63c7c4a198e18f8f2"
 dependencies = [
  "num",
  "qcvm",
@@ -8092,9 +7875,8 @@ dependencies = [
  "bevy_mod_commands",
  "bevy_mod_mdl",
  "bevy_mod_pakfile",
- "bevy_mod_scripting",
- "bevy_mod_scripting_qcvm",
  "bevy_mod_spr",
+ "bevy_qcvm_scripting",
  "bevy_seedling",
  "bitflags 2.13.2",
  "bitvec",
@@ -8122,6 +7904,7 @@ dependencies = [
  "num",
  "num-derive 0.4.2",
  "num-traits",
+ "parking_lot",
  "qbsp",
  "qcvm-defs-csqc",
  "qcvm-defs-quake1",
@@ -9553,17 +9336,6 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
-
-[[package]]
-name = "variadics_please"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b6d82be61465f97d42bd1d15bf20f3b0a3a0905018f38f9d6f6962055b0b5c"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "variadics_please"

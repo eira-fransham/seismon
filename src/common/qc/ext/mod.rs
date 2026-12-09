@@ -27,10 +27,7 @@ pub mod tokens;
 use std::marker::PhantomData;
 
 use bevy::{app::PluginGroupBuilder, prelude::*};
-use bevy_mod_scripting::bindings::{
-    InteropError, ReflectBase, ScriptValue, ThreadWorldContainer, V,
-};
-use bevy_mod_scripting_qcvm::{QcEntity, QcField, QcString};
+use bevy_qcvm_scripting::{QcBuiltinRegistry, QcField, QcString, Value};
 
 pub use self::{
     buffers::StringBufferExtension, cvars::CvarExtension, entities::EntitySearchExtension,
@@ -38,7 +35,10 @@ pub use self::{
     reflection::ReflectionExtension, strings::StringHandlingExtension, tokens::TokenizerExtension,
 };
 use crate::common::{
-    qc::extension::{SeismonExtension, SeismonExtensionPlugin},
+    qc::{
+        extension::{SeismonExtension, SeismonExtensionPlugin},
+        ref_entity,
+    },
     script::ScriptFn,
 };
 
@@ -98,20 +98,20 @@ pub fn ext_builtin_names() -> Vec<String> {
 
     let mut app = App::new();
     app.add_plugins(SeismonExtensionsPlugins::<Names>::default());
-    let registry =
-        app.world().resource::<bevy_mod_scripting::bindings::AppScriptFunctionRegistry>();
-    let registry = registry.read();
-    let mut names = registry
-        .iter_type(std::any::TypeId::of::<Names>())
-        .map(|(key, _)| key.name.to_string())
+    let mut names = app
+        .world()
+        .resource::<QcBuiltinRegistry>()
+        .iter_namespace::<Names>()
+        .into_iter()
+        .map(|(name, _)| name.into_owned())
         .collect::<Vec<_>>();
     names.sort();
     names
 }
 
 /// A string to return to QuakeC.
-pub fn qc_string(bytes: impl AsRef<[u8]>) -> V<QcString> {
-    V(QcString::from_bytes(bytes.as_ref()))
+pub fn qc_string(bytes: impl AsRef<[u8]>) -> QcString {
+    QcString::from_bytes(bytes.as_ref())
 }
 
 /// An untyped (`__variant`) argument, decoded.
@@ -126,42 +126,17 @@ pub enum AnyArg {
 }
 
 impl AnyArg {
-    /// Decodes an untyped argument. This needs the thread's world, so it must be called before
-    /// [`with_vm_ctx`](crate::common::qc::with_vm_ctx).
-    pub fn decode(value: &ScriptValue) -> Result<Self, InteropError> {
+    /// Decodes an untyped argument of the VM with root `root`.
+    pub fn decode(value: &Value, root: Entity) -> Result<Self, anyhow::Error> {
         Ok(match value {
-            ScriptValue::Unit => Self::Void,
-            ScriptValue::Float(f) => Self::Float(*f as f32),
-            ScriptValue::Integer(i) => Self::Float(*i as f32),
-            ScriptValue::Bool(b) => Self::Float(if *b { 1. } else { 0. }),
-            ScriptValue::String(s) => Self::String(QcString::from(&**s)),
-            ScriptValue::Function(f) => Self::Function(ScriptFn::new(f.clone())),
-            ScriptValue::List(list) => match list.front() {
-                Some(first) => Self::decode(first)?,
-                None => Self::Void,
-            },
-            ScriptValue::Reference(r) => {
-                if let ReflectBase::Component(entity, _) = *r.base.base_id()
-                    && r.base.type_id() == std::any::TypeId::of::<QcEntity>()
-                {
-                    return Ok(Self::Entity(entity));
-                }
-
-                let guard = ThreadWorldContainer::try_get_context()?.world;
-                let type_id = r.base.type_id();
-                if type_id == std::any::TypeId::of::<QcString>() {
-                    Self::String(r.downcast::<QcString>(guard)?)
-                } else if type_id == std::any::TypeId::of::<QcField>() {
-                    Self::Field(r.downcast::<QcField>(guard)?)
-                } else {
-                    return Err(crate::common::qc::qc_error(format!(
-                        "Unexpected argument {value:?}"
-                    )));
-                }
-            }
-            other => {
-                return Err(crate::common::qc::qc_error(format!("Unexpected argument {other:?}")));
-            }
+            Value::Void => Self::Void,
+            Value::Float(f) => Self::Float(*f),
+            // Untyped arguments are single scalars, so this is only the first component.
+            Value::Vector(v) => Self::Float(v.x),
+            Value::String(s) => Self::String(s.clone()),
+            Value::Entity(e) => Self::Entity(ref_entity(root, *e)),
+            Value::Function(f) => Self::Function(f.clone().into()),
+            Value::Field(f) => Self::Field((*f).into()),
         })
     }
 
@@ -193,7 +168,7 @@ impl AnyArg {
 
 #[cfg(test)]
 mod tests {
-    use bevy_mod_scripting_qcvm::qcvm::{BuiltinAddress, ExtensionDefs, QcDefs};
+    use bevy_qcvm_scripting::qcvm::{BuiltinAddress, ExtensionDefs, QcDefs};
     use qcvm_defs_quake1::{BuiltinAddr, Quake1};
 
     use super::*;

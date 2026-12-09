@@ -121,11 +121,6 @@ pub struct CommonArgs {
     #[arg(long)]
     detailed_spans: bool,
 
-    /// Also record `bevy_mod_scripting`'s spans, with the `trace` feature: one for every world
-    /// access by a script. These cost more than what they measure, so only use them to count.
-    #[arg(long)]
-    scripting_spans: bool,
-
     /// A name for this run, used in the report and its default path.
     #[arg(long)]
     label: Option<String>,
@@ -188,15 +183,11 @@ impl CommonArgs {
     fn log_filter(&self) -> String {
         use seismon::common::perf::DETAILED_SPANS_TARGET;
 
-        // `bevy_mod_scripting` records a span for every world access by a script, which is a few
-        // hundred per server tick on simple maps, and costs more than the accesses themselves.
-        // (`bevy_mod_scripting_world` and friends: targets match by prefix.)
-        let scripting = if self.scripting_spans { "info" } else { "warn" };
         let detailed = if self.detailed_spans { "trace" } else { "off" };
 
         let base =
             std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=error,naga=warn".to_owned());
-        format!("{base},bevy_mod_scripting={scripting},{DETAILED_SPANS_TARGET}={detailed}")
+        format!("{base},{DETAILED_SPANS_TARGET}={detailed}")
     }
 
     fn label(&self) -> String {

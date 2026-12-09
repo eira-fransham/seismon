@@ -9,7 +9,7 @@
 use std::fmt::Write as _;
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::QcVmContext;
+use bevy_qcvm_scripting::QcVmInstance;
 
 use super::{
     LevelState, PendingLevel, ServerCtx,
@@ -24,12 +24,12 @@ use super::{
 
 /// Formats a value as [`format_value`] does, except that functions are their index in the
 /// `progs.dat` (`f{index}`, as Quake would store them).
-fn parity_value(world: &World, vm: Option<&QcVmContext>, value: &QcValue) -> String {
+fn parity_value(world: &World, _vm: Option<&QcVmInstance>, value: &QcValue) -> String {
     match value {
         QcValue::Function(f) => {
-            let index = match f.function() {
-                None => 0,
-                Some(f) => vm.and_then(|vm| vm.function_index(f)).unwrap_or(-1),
+            let index = match f.index() {
+                Some(index) => i64::from(index.0),
+                None => -1,
             };
             format!("f{index}")
         }
@@ -190,7 +190,7 @@ pub fn set_edict_field(
 
 /// Every named global, for debugging (see `SEISMON_PARITY_ALL_FIELDS`).
 fn debug_globals(world: &World, tables: &QcTables) -> Vec<(String, String)> {
-    use bevy_mod_scripting_qcvm::{
+    use bevy_qcvm_scripting::{
         QcString,
         qcvm::{Function, Value, VmScalarType, VmType},
     };

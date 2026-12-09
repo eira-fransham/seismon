@@ -5,13 +5,13 @@
 //! subsystem, and fields defined by the `progs.dat` itself are in [`QcExtraFields`].
 //!
 //! [`QcFieldTable`] maps field names (as QuakeC uses them) to accessors, which is how QuakeC reads
-//! and writes fields (through `bevy_mod_scripting`'s magic functions), and how the fields are listed
+//! and writes fields (through [`VmStorage`](crate::common::qc::VmStorage)), and how the fields are listed
 //! for debugging.
 
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::{
+use bevy_qcvm_scripting::{
     QcEntity, QcString,
     qcvm::{Address as _, Type},
 };
@@ -644,13 +644,13 @@ pub struct QcTables {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_mod_scripting_qcvm::qcvm::strum::VariantArray as _;
+    use bevy_qcvm_scripting::qcvm::strum::VariantArray as _;
     use qcvm_defs_quake1::FieldAddr;
 
     #[test]
     fn every_progdefs_field_has_an_accessor() {
         for field in FieldAddr::VARIANTS {
-            use bevy_mod_scripting_qcvm::qcvm::Address as _;
+            use bevy_qcvm_scripting::qcvm::Address as _;
             assert!(
                 PROGDEFS_FIELD_ACCESSORS.iter().any(|(name, _)| *name == field.name()),
                 "No accessor for {}",

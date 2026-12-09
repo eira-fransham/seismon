@@ -2,8 +2,8 @@
 //! [`QcTokens`] on its worldspawn.
 
 use bevy::prelude::*;
-use bevy_mod_scripting::bindings::{NamespaceBuilder, V};
-use bevy_mod_scripting_qcvm::{QcString, builtin_argc};
+use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use super::qc_string;
 use crate::common::qc::{
@@ -38,10 +38,11 @@ fn set_tokens(ctx: &mut QcVmCtx<'_>, tokens: Vec<Token>) -> f32 {
 
 /// Runs `f` with the calling VM's token at `index`.
 fn with_token<O>(
+    call: &mut QcCall<'_>,
     index: f32,
     f: impl FnOnce(Option<&Token>) -> O,
-) -> Result<O, bevy_mod_scripting::bindings::InteropError> {
-    with_vm_ctx(|ctx| {
+) -> Result<O, anyhow::Error> {
+    with_vm_ctx(call, |ctx| {
         Ok(f(ctx.world.get::<QcTokens>(ctx.root).and_then(|tokens| tokens.get(index))))
     })
 }
@@ -61,28 +62,33 @@ impl SeismonExtension for TokenizerExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("tokenize", |s: S| {
-        with_vm_ctx(|ctx| Ok(set_tokens(ctx, text::tokenize(string(&s), false))))
+    ns.register("tokenize", |call: &mut QcCall, s: S| {
+        with_vm_ctx(call, |ctx| Ok(set_tokens(ctx, text::tokenize(string(&s), false))))
     })
-    .register("tokenize_console", |s: S| {
-        with_vm_ctx(|ctx| Ok(set_tokens(ctx, text::tokenize(string(&s), true))))
+    .register("tokenize_console", |call: &mut QcCall, s: S| {
+        with_vm_ctx(call, |ctx| Ok(set_tokens(ctx, text::tokenize(string(&s), true))))
     })
-    .register("tokenizebyseparator", |s: S, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-        let separators = [&a, &b, &c, &d, &e, &f, &g];
-        let count = builtin_argc().saturating_sub(1).min(separators.len());
-        let separators = separators[..count].iter().map(|s| string(s)).collect::<Vec<_>>();
-        with_vm_ctx(|ctx| Ok(set_tokens(ctx, text::tokenize_by_separator(string(&s), &separators))))
-    })
-    .register("argv", |index: f32| {
-        with_token(index, |token| match token {
+    .register(
+        "tokenizebyseparator",
+        |call: &mut QcCall, s: S, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
+            let separators = [&a, &b, &c, &d, &e, &f, &g];
+            let count = call.argc().saturating_sub(1).min(separators.len());
+            let separators = separators[..count].iter().map(|s| string(s)).collect::<Vec<_>>();
+            with_vm_ctx(call, |ctx| {
+                Ok(set_tokens(ctx, text::tokenize_by_separator(string(&s), &separators)))
+            })
+        },
+    )
+    .register("argv", |call: &mut QcCall, index: f32| {
+        with_token(call, index, |token| match token {
             Some(token) => qc_string(&token.text),
-            None => V(QcString::NULL),
+            None => QcString::NULL,
         })
     })
-    .register("argv_start_index", |index: f32| {
-        with_token(index, |token| token.map_or(-1., |token| token.start as f32))
+    .register("argv_start_index", |call: &mut QcCall, index: f32| {
+        with_token(call, index, |token| token.map_or(-1., |token| token.start as f32))
     })
-    .register("argv_end_index", |index: f32| {
-        with_token(index, |token| token.map_or(-1., |token| token.end as f32))
+    .register("argv_end_index", |call: &mut QcCall, index: f32| {
+        with_token(call, index, |token| token.map_or(-1., |token| token.end as f32))
     });
 }

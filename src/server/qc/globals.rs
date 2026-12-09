@@ -4,7 +4,7 @@
 //! never uses them.
 
 use bevy::prelude::*;
-use bevy_mod_scripting_qcvm::{QcString, qcvm::Type};
+use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use hashbrown::HashMap;
 
 use crate::{
@@ -220,7 +220,7 @@ pub fn init_globals(
 
 #[cfg(test)]
 mod tests {
-    use bevy_mod_scripting_qcvm::qcvm::{Address as _, strum::VariantArray as _};
+    use bevy_qcvm_scripting::qcvm::{Address as _, strum::VariantArray as _};
     use qcvm_defs_quake1::GlobalAddr;
 
     use super::*;

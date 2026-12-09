@@ -1,95 +1,40 @@
-//! Calling into the game's scripts, whatever language they're written in.
+//! Calling into the game's scripts.
 //!
-//! The engine only talks to scripts through `bevy_mod_scripting`'s language-agnostic APIs, so
-//! that `progs.dat` gets `bevy_mod_scripting`'s asset handling (e.g. hot reloading) and so that
-//! games could be written in other languages using the same API as QuakeC. Only choosing which
-//! script to load (and how, see [`qc`]) knows which language it is.
-//!
-//! - Each script runs in a VM, which is the root entity the script is attached to with
-//!   `bevy_mod_scripting`'s [`ScriptComponent`]. Entities belong to a VM through `QcOwnedBy`.
+//! - Each script runs in a VM, on its root entity (the worldspawn, which has the VM's
+//!   [`QcVmInstance`]). Entities belong to a VM through `QcOwnedBy`.
 //! - Named functions (entry points such as `StartFrame` and `CSQC_UpdateView`, and spawn functions)
-//!   are run as callbacks with [`AppScriptCallbackRunners`] (the Rust side of
-//!   `run_script_callback`), see [`call_named`].
-//! - Function values (e.g. the `think` field) are [`ScriptFn`]s, which are called directly, see
+//!   are called with [`call_named`].
+//! - Function values (e.g. the `think` field) are [`ScriptFn`]s, which are called with
 //!   [`call_fn`].
-//! - What the script defines (functions, fields and globals) is in its [`ScriptSchema`], which the
-//!   scripting language's glue code inserts on the VM's root when the script is loaded (and
-//!   reloaded).
+//! - What the script defines (functions, fields and globals) is in its [`ScriptSchema`], which is
+//!   inserted on the VM's root when the script is loaded (and reloaded), see [`qc`].
+//!
+//! Both work from inside builtins too, including while the VM is running (e.g. to run touch
+//! functions from a movement builtin): QuakeC runs re-entrantly.
 
 pub mod qc;
 
-use std::fmt;
-
 use bevy::prelude::*;
-use bevy_mod_scripting::{
-    asset::Language,
-    bindings::{
-        CurrentScriptAttachment, DynamicScriptFunction, FunctionCallContext, InteropError,
-        ScriptValue, ThreadWorldContainer, WorldAccessGuard, WorldExtensions, WorldGuard,
-    },
-    core::script::ScriptComponent,
-    script::{Recipients, ScriptAttachment},
+use bevy_qcvm_scripting::{
+    QcFunction, QcVmExt as _, QcVmInstance,
+    qcvm::{self, Type},
 };
-use bevy_mod_scripting_qcvm::qcvm::Type;
 use hashbrown::HashMap;
 
-use crate::common::qc::{QcComponentIds, QcValue, qc_error, storage::to_script};
+use crate::common::qc::{QcValue, qc_error};
 
-/// A function value from a script (e.g. in an entity's `think` field), which may be null.
-///
-/// Script functions are `bevy_mod_scripting`'s [`DynamicScriptFunction`]s, which every scripting
-/// language can make and call. Two values are equal if they are the same function.
-#[derive(Clone, Default)]
-pub struct ScriptFn(Option<DynamicScriptFunction>);
+/// A function value from a script (e.g. in an entity's `think` field), which may be null. Function
+/// values are only meaningful in the VM they came from.
+pub type ScriptFn = QcFunction;
 
-impl ScriptFn {
-    /// The null function.
-    pub const NULL: Self = Self(None);
-
-    pub fn new(function: DynamicScriptFunction) -> Self {
-        Self(Some(function))
-    }
-
-    pub fn is_null(&self) -> bool {
-        self.0.is_none()
-    }
-
-    /// The function, or `None` for the null function.
-    pub fn function(&self) -> Option<&DynamicScriptFunction> {
-        self.0.as_ref()
-    }
-
-    /// The name of the function (empty for the null function).
-    pub fn name(&self) -> &str {
-        self.0.as_ref().map_or("", |f| f.name())
-    }
-
-    /// The value to pass to scripts (`Unit` for the null function).
-    pub fn to_script(&self) -> ScriptValue {
-        match &self.0 {
-            Some(f) => ScriptValue::Function(f.clone()),
-            None => ScriptValue::Unit,
-        }
-    }
-}
-
-impl PartialEq for ScriptFn {
-    fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-impl fmt::Debug for ScriptFn {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            Some(function) => write!(f, "ScriptFn({})", function.name()),
-            None => f.write_str("ScriptFn(null)"),
-        }
-    }
+/// The name of `function` in the VM with root `root` (empty for the null function, or if the VM
+/// isn't loaded).
+pub fn function_name(world: &World, root: Entity, function: &ScriptFn) -> String {
+    world
+        .get::<QcVmInstance>(root)
+        .and_then(|instance| function.name(instance.vm()))
+        .and_then(|name| name.to_string_lossy().map(|name| name.into_owned()))
+        .unwrap_or_default()
 }
 
 /// A field or global that a script defines.
@@ -124,6 +69,11 @@ pub struct ScriptSchema {
 
 impl ScriptSchema {
     /// The function called `name`, if the script defines it.
+    pub fn function_name(&self, function: &ScriptFn) -> Option<&str> {
+        self.functions.iter().find(|(_, f)| *f == function).map(|(name, _)| name.as_str())
+    }
+
+    /// The function called `name`, if the script defines it.
     pub fn function(&self, name: &str) -> Option<&ScriptFn> {
         self.functions.get(name)
     }
@@ -133,135 +83,57 @@ impl ScriptSchema {
     }
 }
 
-/// The context that the engine calls scripts with. The engine isn't written in a scripting
-/// language, so it has no preferences (e.g. for 1-indexing).
-const ENGINE_CALL_CONTEXT: FunctionCallContext = FunctionCallContext::new(Language::Unknown);
-
-/// The attachment of the script that is running on this thread (e.g. the one that called the
-/// builtin that is running), if any.
-pub fn current_attachment() -> Option<ScriptAttachment> {
-    ThreadWorldContainer::try_get_context().ok()?.world.current_attachment().0
+/// Converts arguments for the VM with root `root`.
+fn script_args(root: Entity, args: impl IntoIterator<Item = QcValue>) -> Vec<qcvm::Value> {
+    args.into_iter().map(|arg| arg.to_qc(root)).collect()
 }
 
-/// The root of the VM whose script is running on this thread (e.g. the one that called the
-/// builtin that is running), if any.
-pub fn current_root() -> Option<Entity> {
-    current_attachment()?.entity()
-}
-
-/// Runs `f` with a world guard for `world`, as script functions need one.
-///
-/// This works both from systems and from inside builtins (with the world that the builtin got
-/// from its own guard): the script that is running stays the current one.
-fn with_guard<O>(world: &mut World, f: impl FnOnce(WorldGuard<'_>) -> O) -> O {
-    let cache = <WorldGuard<'_> as WorldExtensions>::setup_cache(
-        world,
-        CurrentScriptAttachment(current_attachment()),
-    );
-    WorldAccessGuard::with_static_guard(world, cache, f)
-}
-
-/// Converts arguments to the form that scripts are passed them in.
-fn script_args(world: &World, args: impl IntoIterator<Item = QcValue>) -> Vec<ScriptValue> {
-    match world.get_resource::<QcComponentIds>() {
-        Some(ids) => args.into_iter().map(|arg| to_script(arg, ids)).collect(),
-        None => Vec::new(),
-    }
-}
-
-/// Calls a script function value with `args`, returning what it returned.
-///
-/// This works from inside builtins too, including while the function's own VM is running (e.g. to
-/// run touch functions from a movement builtin). Calling the null function does nothing.
+/// Calls a function value of the VM with root `root` with `args`, returning what it returned.
+/// Calling the null function does nothing.
 pub fn call_fn(
     world: &mut World,
+    root: Entity,
     function: &ScriptFn,
     args: impl IntoIterator<Item = QcValue>,
-) -> Result<ScriptValue, InteropError> {
-    let args = script_args(world, args);
-    call_fn_with(world, function, args)
-}
-
-/// [`call_fn`], with arguments that have already been converted for scripts (e.g. arguments of a
-/// builtin that are passed through).
-pub fn call_fn_with(
-    world: &mut World,
-    function: &ScriptFn,
-    args: Vec<ScriptValue>,
-) -> Result<ScriptValue, InteropError> {
-    let Some(function) = function.function().cloned() else {
+) -> anyhow::Result<qcvm::Value> {
+    if function.is_null() {
         // TODO: This might actually be valid! Check against Quake and re-evaluate.
         warn!("Tried to call the null function");
-        return Ok(ScriptValue::Unit);
-    };
+        return Ok(qcvm::Value::Void);
+    }
     crate::perf_count!(QC_CALLS);
     crate::perf_span_detailed!("qc_call");
-    with_guard(world, |_guard| function.call(args, ENGINE_CALL_CONTEXT))
-}
-
-/// The recipients of callbacks for the VM with root `root`: every script attached to it.
-fn recipients(world: &World, root: Entity) -> Vec<Recipients> {
-    world
-        .get::<ScriptComponent>(root)
-        .map(|scripts| {
-            scripts.iter().map(|script| Recipients::ScriptEntity(script.clone(), root)).collect()
-        })
-        .unwrap_or_default()
+    let args = script_args(root, args);
+    let mut vm = world
+        .get_entity_mut(root)
+        .map_err(|_| qc_error(format!("The root of the QuakeC VM, {root}, doesn't exist")))?;
+    vm.call(function.clone(), args)
 }
 
 /// Calls the function named `name` of the VM with root `root`, returning what it returned, or
 /// `None` if the VM's script doesn't define it (or isn't loaded).
-///
-/// This runs the function as a `bevy_mod_scripting` callback, like `run_script_callback`. Callbacks
-/// can't run in a VM that is already running (e.g. from one of its own builtins), so in that case
-/// the function value is called directly instead.
 pub fn call_named(
     world: &mut World,
     root: Entity,
     name: &str,
     args: impl IntoIterator<Item = QcValue>,
-) -> Result<Option<ScriptValue>, InteropError> {
-    let Some(function) = world.get::<ScriptSchema>(root).and_then(|schema| schema.function(name))
-    else {
+) -> anyhow::Result<Option<qcvm::Value>> {
+    let Some(function) = world.get::<QcVmInstance>(root).and_then(|vm| vm.function(name)) else {
         return Ok(None);
     };
     crate::perf_span!("qc_call_named", name);
-    if current_root() == Some(root) {
-        let function = function.clone();
-        return call_fn(world, &function, args).map(Some);
-    }
-
     crate::perf_count!(QC_CALLS);
-    let args = script_args(world, args);
-    let recipients = recipients(world, root);
-    with_guard(world, |guard| {
-        let runners = guard.script_callback_runners().clone();
-        let mut result = None;
-        for recipients in &recipients {
-            for (_, value) in runners.run(guard.clone(), recipients, name, args.clone())? {
-                result.get_or_insert(value?);
-            }
-        }
-        result.map(Some).ok_or_else(|| {
-            qc_error(format!("The script of {root} isn't loaded, can't call {name}"))
-        })
-    })
+    let args = script_args(root, args);
+    let mut vm = world.entity_mut(root);
+    vm.call(function, args).map(Some).map_err(|e| e.context(format!("in {name}")))
 }
 
 /// A return value as a float, e.g. for functions that return whether they handled something.
 /// Values that aren't numbers are 0.
-pub fn as_f32(value: &ScriptValue) -> f32 {
+pub fn as_f32(value: &qcvm::Value) -> f32 {
     match *value {
-        ScriptValue::Float(f) => f as f32,
-        ScriptValue::Integer(i) => i as f32,
-        ScriptValue::Bool(b) => {
-            if b {
-                1.
-            } else {
-                0.
-            }
-        }
-        ScriptValue::List(ref list) => list.front().map_or(0., as_f32),
+        qcvm::Value::Float(f) => f,
+        qcvm::Value::Vector(v) => v.x,
         _ => 0.,
     }
 }

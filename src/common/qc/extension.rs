@@ -22,8 +22,8 @@ use std::{any::TypeId, marker::PhantomData, sync::Arc};
 
 use bevy::{ecs::query::QueryFilter, platform::collections::HashSet, prelude::*};
 use bevy_mod_commands::Registry;
-use bevy_mod_scripting::bindings::NamespaceBuilder;
-use bevy_mod_scripting_qcvm::{
+use bevy_qcvm_scripting::NamespaceBuilder;
+use bevy_qcvm_scripting::{
     QcVmConfig,
     qcvm::{ExtensionDefs, QcDefs},
 };
@@ -321,8 +321,7 @@ fn apply_registry_extensions(world: &mut World, entity: Entity) {
 #[cfg(test)]
 mod tests {
     use bevy_mod_commands::RegisterCmdExt as _;
-    use bevy_mod_scripting::bindings::AppScriptFunctionRegistry;
-    use bevy_mod_scripting_qcvm::qcvm::BuiltinListDefs;
+    use bevy_qcvm_scripting::qcvm::BuiltinListDefs;
 
     use super::*;
     use crate::{
@@ -418,9 +417,9 @@ mod tests {
         assert!(!supports(&app, ssqc, "TEST_EXTENSION"));
         assert_eq!(builtin_name(&app, ssqc, 1001), None);
 
-        let registry = app.world().resource::<AppScriptFunctionRegistry>().read();
-        assert!(registry.get_function(TypeId::of::<CsqcBuiltins>(), "test_builtin").is_ok());
-        assert!(registry.get_function(TypeId::of::<SsqcBuiltins>(), "test_builtin").is_err());
+        let registry = app.world().resource::<bevy_qcvm_scripting::QcBuiltinRegistry>();
+        assert!(registry.get::<CsqcBuiltins>("test_builtin").is_some());
+        assert!(registry.get::<SsqcBuiltins>("test_builtin").is_none());
     }
 
     #[test]

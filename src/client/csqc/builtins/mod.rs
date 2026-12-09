@@ -2,6 +2,8 @@
 //! [`core_builtins`](crate::common::qc::core_builtins) and
 //! the [shared extensions](crate::common::qc::ext::SeismonExtensionsPlugins) are).
 
+use bevy_qcvm_scripting::NamespaceBuilder;
+
 pub mod client;
 pub mod draw;
 pub mod effects;
@@ -10,8 +12,6 @@ pub mod light;
 pub mod physics;
 pub mod scene;
 pub mod sound;
-
-use bevy_mod_scripting::bindings::NamespaceBuilder;
 
 /// Registers the client-only CSQC builtins.
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {

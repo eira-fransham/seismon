@@ -1,22 +1,20 @@
 //! Where each QuakeC VM stores its fields and globals.
 //!
-//! Several VMs can run in the same world (the server's `progs.dat` and the client's
-//! `csprogs.dat`), so fields and globals are never looked up by the type of a reference. Instead,
-//! the magic `get`/`set` functions find the VM that the referenced entity belongs to (see
-//! [`vm_root`]) and use the [`QcStorage`] on that VM's worldspawn.
+//! Each VM's worldspawn has a [`QcStorage`], which the engine uses to access fields and globals
+//! by name. The VM itself accesses them by offset, through [`VmStorage`], which looks up the
+//! [`QcStorage`]'s handle for each offset the first time QuakeC uses it.
 
-use std::{any::Any, collections::VecDeque, fmt, sync::Arc};
+use std::{any::Any, fmt, sync::Arc};
 
-use bevy::{ecs::component::ComponentId, prelude::*};
-use bevy_mod_scripting::bindings::{
-    FunctionCallContext, InteropError, MagicFunctions, ReflectBase, ReflectReference, ScriptValue,
-    WorldGuard,
+use bevy::prelude::*;
+use bevy_qcvm_scripting::{
+    QcFunction, QcLayout, StorageResult, Value,
+    qcvm::{Type, VectorField, userdata::AddrError},
+    vm_root,
 };
-use bevy_mod_scripting_qcvm::{QcEntity, QcString, QcWorldspawn, qcvm::Type, vm_root};
+use parking_lot::RwLock;
 
-use crate::common::script::ScriptFn;
-
-use super::{QcValue, qc_error};
+use super::QcValue;
 
 /// A field or global which has been looked up by name, so that it can be accessed (repeatedly)
 /// without looking it up again. Only valid with the storage it came from, until the next level is
@@ -50,7 +48,7 @@ pub trait QcStorageImpl: Any + Send + Sync + 'static {
         world: &World,
         entity: Entity,
         field: QcHandle,
-    ) -> Result<QcValue, InteropError>;
+    ) -> Result<QcValue, anyhow::Error>;
 
     /// Sets a field of `entity`.
     ///
@@ -63,10 +61,10 @@ pub trait QcStorageImpl: Any + Send + Sync + 'static {
         entity: Entity,
         field: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError>;
+    ) -> Result<(), anyhow::Error>;
 
     /// Gets a global.
-    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, InteropError>;
+    fn get_global(&self, world: &World, global: QcHandle) -> Result<QcValue, anyhow::Error>;
 
     /// Sets a global.
     fn set_global(
@@ -74,7 +72,7 @@ pub trait QcStorageImpl: Any + Send + Sync + 'static {
         world: &mut World,
         global: QcHandle,
         value: QcValue,
-    ) -> Result<(), InteropError>;
+    ) -> Result<(), anyhow::Error>;
 
     /// The edict number of `entity`, if it is allocated.
     fn edict(&self, world: &World, entity: Entity) -> Option<usize>;
@@ -87,10 +85,10 @@ pub trait QcStorageImpl: Any + Send + Sync + 'static {
     fn next_edict(&self, world: &World, after: usize) -> Option<(usize, Entity)>;
 
     /// Allocates a new entity, with every field zero.
-    fn spawn(&self, world: &mut World) -> Result<Entity, InteropError>;
+    fn spawn(&self, world: &mut World) -> Result<Entity, anyhow::Error>;
 
     /// Removes `entity`.
-    fn free(&self, world: &mut World, entity: Entity) -> Result<(), InteropError>;
+    fn free(&self, world: &mut World, entity: Entity) -> Result<(), anyhow::Error>;
 
     /// A random number in `[0, 1]`, as returned by `random`.
     fn random(&self, world: &mut World) -> f32;
@@ -116,236 +114,249 @@ pub fn storage_of(world: &World, entity: Entity) -> Option<(Entity, Arc<dyn QcSt
     Some((root, storage.0.clone()))
 }
 
-/// The component IDs of [`QcEntity`] and [`QcWorldspawn`], which references to entities and
-/// globals are to.
-#[derive(Resource, Clone, Copy, Debug)]
-pub struct QcComponentIds {
-    pub entity: ComponentId,
-    pub worldspawn: ComponentId,
+/// The error for accessing a field or global that doesn't exist. QuakeC treats this as the address
+/// being out of range.
+pub fn no_such_field(name: &str) -> anyhow::Error {
+    anyhow::format_err!("No QuakeC field or global named {name}")
 }
 
-impl QcComponentIds {
-    pub fn new(world: &mut World) -> Self {
-        Self {
-            entity: world.register_component::<QcEntity>(),
-            worldspawn: world.register_component::<QcWorldspawn>(),
+/// A field or global that QuakeC accesses at an offset, and the handle it has in the [`QcStorage`]
+/// once it has been looked up.
+struct Slot {
+    /// The name that the [`QcStorage`] knows it by (`{name}_x` etc. for vector components).
+    name: String,
+    handle: std::sync::OnceLock<QcHandle>,
+}
+
+impl Slot {
+    fn new(name: &str, component: Option<VectorField>) -> Self {
+        let name = match component {
+            Some(VectorField::Y) => format!("{name}_y"),
+            Some(VectorField::Z) => format!("{name}_z"),
+            Some(VectorField::XOrScalar) => format!("{name}_x"),
+            None => name.to_owned(),
+        };
+        Self { name, handle: Default::default() }
+    }
+
+    /// The handle, looked up with `lookup` the first time it's found.
+    fn handle(&self, lookup: impl FnOnce(&str) -> Option<QcHandle>) -> StorageResult<QcHandle> {
+        if let Some(handle) = self.handle.get() {
+            return Ok(*handle);
         }
+        // Not cached when it's missing, as the storage may not have its tables yet.
+        let handle = lookup(&self.name).ok_or(AddrError::OutOfRange)?;
+        Ok(*self.handle.get_or_init(|| handle))
     }
 }
 
-/// A reference to `entity` to pass to QuakeC.
-pub fn entity_ref(ids: &QcComponentIds, entity: Entity) -> ReflectReference {
-    // Safety: `ids.entity` is the component ID of `QcEntity`.
-    unsafe {
-        ReflectReference::new_component_ref_by_id(
-            entity,
-            ids.entity,
-            std::any::TypeId::of::<QcEntity>(),
+/// The slots of fields or globals, by offset: as accessed as a scalar, and as a vector.
+type Slots = Vec<[Option<Slot>; 2]>;
+
+fn slots<'a>(
+    entries: impl IntoIterator<Item = (u16, &'a str, Type, Option<VectorField>)>,
+) -> Slots {
+    let mut out: Slots = Vec::new();
+    for (offset, name, ty, component) in entries {
+        let index = usize::from(offset);
+        if out.len() <= index {
+            out.resize_with(index + 1, || [None, None]);
+        }
+        let slot = usize::from(ty == Type::Vector && component.is_none());
+        out[index][slot] = Some(Slot::new(name, component));
+    }
+    out
+}
+
+fn slot(slots: &Slots, offset: u16, ty: Type) -> StorageResult<&Slot> {
+    let [scalar, vector] = slots.get(usize::from(offset)).ok_or(AddrError::OutOfRange)?;
+    match ty {
+        Type::Vector => vector.as_ref(),
+        _ => scalar.as_ref(),
+    }
+    .ok_or(AddrError::OutOfRange)
+}
+
+/// What [`VmStorage`] knows about the VM it was bound to.
+struct Bound {
+    worldspawn: Entity,
+    fields: Slots,
+    globals: Slots,
+    storage: std::sync::OnceLock<Arc<dyn QcStorageImpl>>,
+}
+
+/// The storage that the VM uses ([`bevy_qcvm_scripting::QcStorage`]), which accesses fields and
+/// globals by offset through the [`QcStorage`] on the VM's worldspawn.
+#[derive(Default)]
+pub struct VmStorage {
+    bound: RwLock<Option<Arc<Bound>>>,
+}
+
+fn other(error: anyhow::Error) -> AddrError<anyhow::Error> {
+    AddrError::Other { error }
+}
+
+impl VmStorage {
+    fn bound(&self) -> StorageResult<Arc<Bound>> {
+        self.bound
+            .read()
+            .clone()
+            .ok_or_else(|| other(anyhow::format_err!("The storage isn't bound to a VM")))
+    }
+}
+
+impl Bound {
+    /// The worldspawn's [`QcStorage`].
+    fn storage(&self, world: &World) -> StorageResult<&Arc<dyn QcStorageImpl>> {
+        if let Some(storage) = self.storage.get() {
+            return Ok(storage);
+        }
+        let worldspawn = self.worldspawn;
+        let storage = world.get::<QcStorage>(worldspawn).ok_or_else(|| {
+            other(anyhow::format_err!("The QuakeC VM of {worldspawn} has no storage"))
+        })?;
+        Ok(self.storage.get_or_init(|| storage.0.clone()))
+    }
+
+    fn set(
+        &self,
+        world: &mut World,
+        slots: &Slots,
+        offset: u16,
+        value: Value,
+        set: impl FnOnce(&dyn QcStorageImpl, &mut World, QcHandle, QcValue) -> anyhow::Result<()>,
+        lookup: impl FnOnce(&dyn QcStorageImpl, &World, &str) -> Option<QcHandle>,
+    ) -> StorageResult<()> {
+        let ty = if matches!(value, Value::Vector(_)) { Type::Vector } else { Type::AnyScalar };
+        let slot = slot(slots, offset, ty)?;
+        let storage = self.storage(world)?.clone();
+        let handle = slot.handle(|name| lookup(&*storage, world, name))?;
+        let value = QcValue::from_qc(value, handle.kind, self.worldspawn).map_err(other)?;
+        set(&*storage, world, handle, value).map_err(other)
+    }
+}
+
+impl bevy_qcvm_scripting::QcStorage for VmStorage {
+    fn bind(&self, _world: &mut World, layout: &QcLayout) -> anyhow::Result<()> {
+        let entries = |defs: &[bevy_qcvm_scripting::LayoutEntry]| {
+            defs.iter().map(|def| (def.offset, def.name.to_string(), def.type_)).collect::<Vec<_>>()
+        };
+        let fields = entries(layout.field_defs());
+        let globals = layout
+            .host_globals()
+            .iter()
+            .map(|global| (global.offset, global.name.to_string(), global.type_))
+            .collect::<Vec<_>>();
+        let expand = |defs: &[(u16, String, Type)]| {
+            let mut out = Vec::new();
+            for (offset, name, ty) in defs {
+                out.push((*offset, name.clone(), *ty, None));
+                if *ty == Type::Vector {
+                    for (i, component) in VectorField::FIELDS.into_iter().enumerate() {
+                        out.push((offset + i as u16, name.clone(), Type::Float, Some(component)));
+                    }
+                }
+            }
+            out
+        };
+        let (fields, globals) = (expand(&fields), expand(&globals));
+        let slots_of = |defs: &[(u16, String, Type, Option<VectorField>)]| {
+            slots(defs.iter().map(|(offset, name, ty, c)| (*offset, name.as_str(), *ty, *c)))
+        };
+
+        *self.bound.write() = Some(Arc::new(Bound {
+            fields: slots_of(&fields),
+            globals: slots_of(&globals),
+            worldspawn: layout.worldspawn(),
+            storage: Default::default(),
+        }));
+        Ok(())
+    }
+
+    fn get_field(
+        &self,
+        world: &World,
+        entity: Entity,
+        offset: u16,
+        ty: Type,
+    ) -> StorageResult<Value> {
+        crate::perf_count!(QC_FIELD_GETS);
+        let bound = self.bound()?;
+        let slot = slot(&bound.fields, offset, ty)?;
+        let storage = bound.storage(world)?;
+        let handle = slot.handle(|name| storage.field(world, name))?;
+        let value = storage.get_field(world, entity, handle).map_err(other)?;
+        Ok(value.to_qc(bound.worldspawn))
+    }
+
+    fn set_field(
+        &self,
+        world: &mut World,
+        entity: Entity,
+        offset: u16,
+        value: Value,
+    ) -> StorageResult<()> {
+        crate::perf_count!(QC_FIELD_SETS);
+        let bound = self.bound()?;
+        bound.set(
+            world,
+            &bound.fields,
+            offset,
+            value,
+            |storage, world, handle, value| storage.set_field(world, entity, handle, value),
+            |storage, world, name| storage.field(world, name),
         )
     }
-}
 
-/// The entity that an entity argument from QuakeC refers to.
-pub fn ref_entity(reference: &ReflectReference) -> Result<Entity, InteropError> {
-    match *reference.base.base_id() {
-        ReflectBase::Component(entity, _)
-            if reference.base.type_id() == std::any::TypeId::of::<QcEntity>() =>
-        {
-            Ok(entity)
-        }
-        _ => Err(qc_error(format!("Expected an entity, found {reference:?}"))),
-    }
-}
-
-/// Converts a field value to the representation that scripts are passed values in.
-pub fn to_script(value: QcValue, ids: &QcComponentIds) -> ScriptValue {
-    match value {
-        QcValue::Float(f) => ScriptValue::Float(f as f64),
-        QcValue::Vector(v) => {
-            ScriptValue::List(VecDeque::from(v.to_array().map(|f| ScriptValue::Float(f as f64))))
-        }
-        QcValue::String(s) => ScriptValue::Reference(ReflectReference::new_allocated(s)),
-        QcValue::Entity(e) => ScriptValue::Reference(entity_ref(ids, e)),
-        QcValue::Function(f) => f.to_script(),
-    }
-}
-
-/// Converts a value from `bevy_mod_scripting_qcvm` to a field of type `kind`, where `world` is the
-/// VM's worldspawn (QuakeC's `world`, which entities are when they're zero).
-pub fn from_script(
-    value: ScriptValue,
-    kind: Type,
-    guard: &WorldGuard,
-    world: Entity,
-) -> Result<QcValue, InteropError> {
-    let as_f32 = |value: &ScriptValue| match *value {
-        ScriptValue::Float(f) => Some(f as f32),
-        ScriptValue::Integer(i) => Some(i as f32),
-        ScriptValue::Bool(b) => Some(if b { 1. } else { 0. }),
-        _ => None,
-    };
-
-    let mismatch = |value: &ScriptValue| {
-        InteropError::external_boxed(format!("Expected a QuakeC {kind}, found {value:?}").into())
-    };
-
-    if let ScriptValue::Unit = value {
-        return QcValue::zero(kind, world).ok_or_else(|| mismatch(&value));
+    fn get_global(&self, world: &World, offset: u16, ty: Type) -> StorageResult<Value> {
+        let bound = self.bound()?;
+        let slot = slot(&bound.globals, offset, ty)?;
+        let storage = bound.storage(world)?;
+        let handle = slot.handle(|name| storage.global(world, name))?;
+        let value = storage.get_global(world, handle).map_err(other)?;
+        Ok(value.to_qc(bound.worldspawn))
     }
 
-    Ok(match kind {
-        Type::Float => QcValue::Float(as_f32(&value).ok_or_else(|| mismatch(&value))?),
-        Type::Vector => {
-            let ScriptValue::List(list) = &value else {
-                return Err(mismatch(&value));
-            };
-            let [Some(x), Some(y), Some(z)] = [0, 1, 2].map(|i| list.get(i).and_then(as_f32))
-            else {
-                return Err(mismatch(&value));
-            };
-            QcValue::Vector(Vec3::new(x, y, z))
-        }
-        Type::String => match value {
-            ScriptValue::String(s) => QcValue::String(QcString::from(&*s)),
-            ScriptValue::Reference(r) => QcValue::String(r.downcast::<QcString>(guard.clone())?),
-            other => return Err(mismatch(&other)),
-        },
-        Type::Entity => match &value {
-            ScriptValue::Reference(r) => match *r.base.base_id() {
-                ReflectBase::Component(e, _) => QcValue::Entity(e),
-                _ => return Err(mismatch(&value)),
-            },
-            _ => return Err(mismatch(&value)),
-        },
-        Type::Function => match value {
-            ScriptValue::Function(f) => QcValue::Function(ScriptFn::new(f)),
-            other => return Err(mismatch(&other)),
-        },
-        _ => return Err(mismatch(&value)),
-    })
-}
-
-/// The error for accessing a field or global that doesn't exist. `bevy_mod_scripting_qcvm` treats
-/// this as the address being out of range.
-pub fn no_such_field(name: &str) -> InteropError {
-    InteropError::InvalidIndex {
-        index: Box::new(ScriptValue::String(name.to_owned().into())),
-        reason: Box::new("No such QuakeC field or global".to_owned()),
+    fn set_global(&self, world: &mut World, offset: u16, value: Value) -> StorageResult<()> {
+        let bound = self.bound()?;
+        bound.set(
+            world,
+            &bound.globals,
+            offset,
+            value,
+            |storage, world, handle, value| storage.set_global(world, handle, value),
+            |storage, world, name| storage.global(world, name),
+        )
     }
-}
 
-enum Target {
-    Field(Entity),
-    Global,
-}
-
-struct Resolved {
-    target: Target,
-    root: Entity,
-    storage: Arc<dyn QcStorageImpl>,
-}
-
-/// Finds whether `reference` is to a QuakeC entity or worldspawn's globals, and the storage of
-/// the VM that it belongs to.
-fn resolve(world: &World, reference: &ReflectReference) -> Option<Resolved> {
-    let (target, root, storage, _) = resolve_borrowed(world, reference)?;
-    Some(Resolved { target, root, storage: storage.clone() })
-}
-
-/// [`resolve`], borrowing the storage from `world`.
-fn resolve_borrowed<'w>(
-    world: &'w World,
-    reference: &ReflectReference,
-) -> Option<(Target, Entity, &'w Arc<dyn QcStorageImpl>, QcComponentIds)> {
-    let ids = *world.get_resource::<QcComponentIds>()?;
-    let ReflectBase::Component(entity, id) = *reference.base.base_id() else {
-        return None;
-    };
-    let target = if id == ids.entity {
-        Target::Field(entity)
-    } else if id == ids.worldspawn {
-        Target::Global
-    } else {
-        return None;
-    };
-    let root = vm_root(world, entity)?;
-    let storage = &world.get::<QcStorage>(root)?.0;
-    Some((target, root, storage, ids))
-}
-
-fn key_name(key: &ScriptValue) -> Result<&str, InteropError> {
-    match key {
-        ScriptValue::String(name) => Ok(name),
-        other => Err(InteropError::InvalidIndex {
-            index: Box::new(other.clone()),
-            reason: Box::new("QuakeC fields and globals are accessed by name".to_owned()),
-        }),
-    }
-}
-
-pub(super) fn qc_get(
-    ctx: FunctionCallContext,
-    reference: ReflectReference,
-    key: ScriptValue,
-) -> Result<ScriptValue, InteropError> {
-    crate::perf_count!(QC_FIELD_GETS);
-    let world = ctx.world()?;
-    let value = world.with_world_access(|w| {
-        // The storage is only needed while the world is accessed, so it isn't cloned.
-        let (target, _, storage, ids) = resolve_borrowed(w, &reference)?;
-        let get = || {
-            let name = key_name(&key)?;
-            let value = match target {
-                Target::Field(entity) => {
-                    let field = storage.field(w, name).ok_or_else(|| no_such_field(name))?;
-                    storage.get_field(w, entity, field)
-                }
-                Target::Global => {
-                    let global = storage.global(w, name).ok_or_else(|| no_such_field(name))?;
-                    storage.get_global(w, global)
-                }
-            }?;
-            Ok(to_script(value, &ids))
+    /// Sets `self`'s `frame`, `nextthink` and `think`, as Quake's `OP_STATE` does.
+    fn state(&self, world: &mut World, frame: f32, think: QcFunction) -> anyhow::Result<()> {
+        let bound = self.bound().map_err(|e| match e {
+            AddrError::Other { error } => error,
+            AddrError::OutOfRange => anyhow::format_err!("The storage isn't bound to a VM"),
+        })?;
+        let storage = bound
+            .storage(world)
+            .map_err(|_| anyhow::format_err!("The QuakeC VM has no storage"))?
+            .clone();
+        let global = |name: &str| {
+            let handle = storage.global(world, name).ok_or_else(|| no_such_field(name))?;
+            storage.get_global(world, handle)
         };
-        Some(get())
-    })?;
-
-    match value {
-        Some(value) => value,
-        // Not a reference to a QuakeC entity or global.
-        None => MagicFunctions::default_get(ctx, reference, key),
+        let QcValue::Entity(entity) = global("self")? else {
+            anyhow::bail!("`self` is not an entity");
+        };
+        let QcValue::Float(time) = global("time")? else {
+            anyhow::bail!("`time` is not a float");
+        };
+        for (name, value) in [
+            ("nextthink", QcValue::Float(time + 0.1)),
+            ("frame", QcValue::Float(frame)),
+            ("think", QcValue::Function(think.clone())),
+        ] {
+            let handle = storage.field(world, name).ok_or_else(|| no_such_field(name))?;
+            storage.set_field(world, entity, handle, value)?;
+        }
+        Ok(())
     }
-}
-
-pub(super) fn qc_set(
-    ctx: FunctionCallContext,
-    reference: ReflectReference,
-    key: ScriptValue,
-    value: ScriptValue,
-) -> Result<(), InteropError> {
-    crate::perf_count!(QC_FIELD_SETS);
-    let world = ctx.world()?;
-    let found = world.with_world_access(|w| {
-        let resolved = resolve(w, &reference)?;
-        let handle = key_name(&key).and_then(|name| {
-            match resolved.target {
-                Target::Field(_) => resolved.storage.field(w, name),
-                Target::Global => resolved.storage.global(w, name),
-            }
-            .ok_or_else(|| no_such_field(name))
-        });
-        Some((resolved, handle))
-    })?;
-    let Some((resolved, handle)) = found else {
-        return MagicFunctions::default_set(ctx, reference, key, value);
-    };
-    let handle = handle?;
-
-    // Convert the value before taking exclusive access, as this may need to read allocations.
-    let value = from_script(value, handle.kind, &world, resolved.root)?;
-
-    world.with_world_mut_access(|w| match resolved.target {
-        Target::Field(entity) => resolved.storage.set_field(w, entity, handle, value),
-        Target::Global => resolved.storage.set_global(w, handle, value),
-    })?
 }
