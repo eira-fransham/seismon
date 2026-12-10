@@ -51,6 +51,7 @@ use crate::{
         hud::HudIntermission, input::InputFocus,
     },
     common::{
+        console::LocalServerReplicatedCvars,
         qc::{
             CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
             core_builtins::core_builtins, ext::add_shared_extensions,
@@ -139,13 +140,16 @@ pub const HOST_GLOBALS: &[&str] = &[
 ];
 
 /// The configuration of the CSQC VM, for the worldspawn that `csprogs.dat` is attached to.
-pub fn vm_config() -> QcVmConfig {
+///
+/// `backend` is normally chosen by the local server's `pr_jit` (see
+/// [`backend_for`](crate::common::script::qc::backend_for)).
+pub fn vm_config(backend: Backend) -> QcVmConfig {
     QcVmConfig::new::<CsqcBuiltins>(std::sync::Arc::new(qcvm_defs_csqc::Csqc))
         .with_options(VmOptions {
             // As for the server's VM: QuakeC compilers allow calls with missing arguments.
             missing_arguments: MissingArguments::Stale,
             max_statements: QC_MAX_STATEMENTS,
-            backend: Backend::Jit,
+            backend,
             // Fields and globals are plain component data that only builtins and the engine
             // change, so they can be cached between builtin calls (see `QcStorageImpl`).
             cache_host_access: true,
@@ -316,10 +320,15 @@ pub fn advance_csqc_load(world: &mut World) {
                 world.insert_resource(CsqcLoad::Done);
                 return;
             };
+            let pr_jit = world
+                .get::<LocalServerReplicatedCvars>(client)
+                .and_then(|cvars| cvars.get("pr_jit"));
+            let backend = script::qc::backend_for(pr_jit);
+            debug!("Using the {backend:?} QuakeC backend for csprogs.dat");
             let worldspawn = script::qc::spawn_vm(
                 world,
                 handle,
-                vm_config(),
+                vm_config(backend),
                 (Name::new("CSQC worldspawn"), QcEntity, ChildOf(client)),
             );
             world.insert_resource(CsqcLoad::Attaching { worldspawn, frames_missing: 0 });

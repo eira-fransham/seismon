@@ -70,14 +70,16 @@ pub fn level_vm(world: &World, tables: &QcTables) -> Option<QcVmInstance> {
 }
 
 /// The configuration of the server's VM, for the worldspawn that `progs.dat` is attached to.
-pub fn vm_config() -> QcVmConfig {
+///
+/// `backend` is normally chosen by `pr_jit` (see [`backend_for`](crate::common::script::qc::backend_for)).
+pub fn vm_config(backend: Backend) -> QcVmConfig {
     QcVmConfig::new::<SsqcBuiltins>(Arc::new(qcvm_defs_quake1::Quake1))
         .with_options(VmOptions {
             // `id1/progs.dat` relies on stale parameters: `ogre_smash12` calls `ai_charge()`
             // without its argument, so it gets whatever the last call left in `OFS_PARM0`.
             missing_arguments: MissingArguments::Stale,
             max_statements: QC_MAX_STATEMENTS,
-            backend: Backend::Jit,
+            backend,
             // Fields and globals are plain component data that only builtins and the engine
             // change, so they can be cached between builtin calls (see `QcStorageImpl`).
             cache_host_access: true,

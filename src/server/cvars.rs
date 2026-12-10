@@ -67,6 +67,7 @@ pub fn register_cvars(app: &mut EntityWorldMut) {
         .cvar("edgefriction", "2", "Friction multiplier when the player is about to walk off an edge")
         // TODO: This should be read-only, like in QSS and DarkPlaces.
         .cvar("pr_checkextension", "1", "1 if QuakeC can use checkextension to query engine extensions (read-only)")
+        .cvar("pr_jit", "0", "1 to compile QuakeC to native code using Cranelift. Requires map reload to take effect")
         .cvar_on_set(
             "sv_mintic",
             "0.013888889",

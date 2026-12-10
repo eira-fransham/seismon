@@ -15,7 +15,7 @@
 mod common;
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcProgs, QcVmEntities};
+use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcProgs, QcVmEntities, qcvm::Backend};
 use common::{MAX_LOAD_FRAMES, TestApp, build_app_with_setup, quake_dir};
 use seismon::{
     client::csqc::{
@@ -55,7 +55,7 @@ fn load_csqc(app: &mut App) -> Entity {
         app.update();
     }
 
-    let worldspawn = script::qc::spawn_vm(app.world_mut(), handle, csqc::vm_config(), QcEntity);
+    let worldspawn = script::qc::spawn_vm(app.world_mut(), handle, csqc::vm_config(Backend::Jit), QcEntity);
 
     let schema = (0..)
         .find_map(|frame| {

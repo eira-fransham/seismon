@@ -1904,10 +1904,13 @@ pub mod systems {
                 despawn_level(world);
 
                 let server = world.resource::<PendingLevel>().server;
+                let pr_jit = server_registry(world, server).cvar_value("pr_jit").ok();
+                let backend = script::qc::backend_for(pr_jit.as_ref());
+                debug!("Using the {backend:?} QuakeC backend for progs.dat");
                 let worldspawn = script::qc::spawn_vm(
                     world,
                     progs,
-                    qc::vm_config(),
+                    qc::vm_config(backend),
                     (qc::server_storage(), Name::new("Server worldspawn"), ChildOf(server)),
                 );
                 assert_ne!(worldspawn.to_bits(), 0);

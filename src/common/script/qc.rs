@@ -4,10 +4,11 @@
 //! `bevy_qcvm_scripting` loads it with), and makes the [`ScriptSchema`] from the loaded VM.
 
 use bevy::prelude::*;
+use bevy_mod_commands::CvarValue;
 use bevy_qcvm_scripting::{
     QcFunction, QcProgs, QcProgsHandle, QcStorageComponent, QcVmConfig, QcVmInstance, QcVmLoaded,
     QcWorldspawn,
-    qcvm::{self, Type},
+    qcvm::{self, Backend, Type},
 };
 use hashbrown::HashMap;
 
@@ -42,6 +43,21 @@ pub fn spawn_vm(
             bundle,
         ))
         .id()
+}
+
+/// The backend chosen by a value of the server's `pr_jit` cvar, defaults to the interpreter.
+pub fn backend_for(pr_jit: Option<&CvarValue>) -> Backend {
+    let Some(value) = pr_jit else {
+        return Backend::Interpreter;
+    };
+    match value.read::<f32>() {
+        Ok(1.) => Backend::Jit,
+        Ok(_) => Backend::Interpreter,
+        Err(_) => {
+            warn!("Invalid pr_jit {:?}, using the JIT", value.as_str());
+            Backend::Interpreter
+        }
+    }
 }
 
 /// The CRC in the header of a `progs.dat`, which says which defs it was compiled against.
@@ -162,4 +178,20 @@ fn initial_value(context: &QcVmInstance, offset: u16, ty: Type) -> Option<QcValu
         qcvm::Value::Function(qcvm::Function::Host(_)) | qcvm::Value::Field(_) => return None,
         qcvm::Value::Void => QcValue::zero(ty, world)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_for_pr_jit() {
+        let backend = |value: &str| backend_for(Some(&CvarValue::new(value)));
+
+        assert_eq!(backend_for(None), Backend::Jit);
+        assert_eq!(backend("1"), Backend::Jit);
+        assert_eq!(backend("2"), Backend::Jit);
+        assert_eq!(backend("0"), Backend::Interpreter);
+        assert_eq!(backend("not a number"), Backend::Jit);
+    }
 }

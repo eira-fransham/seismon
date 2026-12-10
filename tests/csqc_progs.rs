@@ -134,7 +134,7 @@ impl TestCsqc {
         let worldspawn = script::qc::spawn_vm(
             app.world_mut(),
             handle,
-            csqc::vm_config(),
+            csqc::vm_config(qcvm::Backend::Jit),
             (QcEntity, ChildOf(client)),
         );
 
