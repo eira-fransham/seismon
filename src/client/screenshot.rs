@@ -61,12 +61,6 @@ pub struct ScreenshotLayers {
     pub weapon: bool,
 }
 
-impl ScreenshotLayers {
-    fn any(&self) -> bool {
-        self.console || self.hud || self.weapon
-    }
-}
-
 /// What a screenshot is taken for.
 #[derive(Debug, Clone)]
 pub enum ScreenshotPurpose {
@@ -239,36 +233,35 @@ fn start_screenshots(
         camera.is_active = true;
         commands.entity(entity).insert(target.clone());
 
+        // The overlay camera is always needed, even with no layers: it post-processes and outputs
+        // the world camera's image (see `CompositesView`).
         let mut retargeted = Vec::new();
-        if layers.any() {
-            if let Some(overlay) = overlay.map(|overlay| overlay.0)
-                && let Ok(mut overlay_camera) = overlays.get_mut(overlay)
-            {
-                overlay_camera.is_active = true;
-                let render_layers = if layers.weapon {
-                    RenderLayers::layer(OVERLAY_RENDER_LAYER)
-                } else {
-                    RenderLayers::none()
-                };
-                commands.entity(overlay).insert((target, render_layers));
-
-                // UI is drawn by only one camera, so the UI in the screenshot is moved off the
-                // window until it has been taken.
-                // TODO: Consider duplicating the HUD to reduce flicker
-                if layers.hud {
-                    retargeted
-                        .extend(huds.iter().filter(|(_, of)| of.0 == view.0).map(|(hud, _)| hud));
-                    retargeted.extend(&hud_extras);
-                }
-                if layers.console {
-                    retargeted.extend(&consoles);
-                }
-                for &ui in &retargeted {
-                    commands.entity(ui).insert(UiTargetCamera(overlay));
-                }
+        if let Some(overlay) = overlay.map(|overlay| overlay.0)
+            && let Ok(mut overlay_camera) = overlays.get_mut(overlay)
+        {
+            overlay_camera.is_active = true;
+            let render_layers = if layers.weapon {
+                RenderLayers::layer(OVERLAY_RENDER_LAYER)
             } else {
-                warn!("Screenshot camera has no overlay camera, only drawing the world");
+                RenderLayers::none()
+            };
+            commands.entity(overlay).insert((target, render_layers));
+
+            // UI is drawn by only one camera, so the UI in the screenshot is moved off the
+            // window until it has been taken.
+            // TODO: Consider duplicating the HUD to reduce flicker
+            if layers.hud {
+                retargeted.extend(huds.iter().filter(|(_, of)| of.0 == view.0).map(|(hud, _)| hud));
+                retargeted.extend(&hud_extras);
             }
+            if layers.console {
+                retargeted.extend(&consoles);
+            }
+            for &ui in &retargeted {
+                commands.entity(ui).insert(UiTargetCamera(overlay));
+            }
+        } else {
+            warn!("Screenshot camera has no overlay camera, so it will draw nothing");
         }
 
         screenshot_camera.capture =

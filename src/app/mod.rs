@@ -26,7 +26,8 @@ use bevy_seedling::{
 
 use crate::{
     client::{
-        SeismonClientPlugin, SeismonGameSettings, default_overlay_camera, default_world_camera,
+        CompositesView, SeismonClientPlugin, SeismonGameSettings, default_overlay_camera,
+        default_world_camera,
     },
     common::{Template, console::StuffCmds},
     listen::{ListenServerMode, SeismonListenServerPlugin},
@@ -303,7 +304,8 @@ fn cmd_gamma(
 
 fn cmd_tonemapping(
     In((_, new_tonemapping)): In<(Entity, CvarValue)>,
-    mut tonemapping: Query<&mut Tonemapping>,
+    // The world cameras leave tonemapping to the camera that composites them with the overlay.
+    mut tonemapping: Query<&mut Tonemapping, With<CompositesView>>,
 ) {
     let new_tonemapping = match &*new_tonemapping.as_str().to_lowercase() {
         "tmmf" => Tonemapping::TonyMcMapface,
@@ -334,12 +336,16 @@ fn cmd_gametitle(
 }
 
 fn startup(mut commands: Commands, mut game_settings: ResMut<SeismonGameSettings>) {
-    let quake_camera_bundle =
-        (Hdr, Tonemapping::TonyMcMapface, Exposure::BLENDER, Bloom::default());
-
-    let world_camera_bundle =
-        (default_world_camera(), SpatialListener3D, quake_camera_bundle.clone());
-    let overlay_camera_bundle = (default_overlay_camera(), quake_camera_bundle);
+    // Both cameras need `Hdr` to share their intermediate texture. Post-processing only happens on
+    // the overlay camera, which composites the world and the overlay (see `CompositesView`).
+    let world_camera_bundle = (default_world_camera(), SpatialListener3D, Hdr, Exposure::BLENDER);
+    let overlay_camera_bundle = (
+        default_overlay_camera(),
+        Hdr,
+        Tonemapping::TonyMcMapface,
+        Exposure::BLENDER,
+        Bloom::default(),
+    );
 
     // main game camera
     let world_camera_template = commands.spawn(world_camera_bundle).id();

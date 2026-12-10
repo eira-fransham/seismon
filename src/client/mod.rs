@@ -83,6 +83,7 @@ use bevy::{
     },
     platform::collections::HashSet,
     prelude::*,
+    render::view::{DebandDither, Tonemapping},
     time::{Time, Virtual},
     window::PrimaryWindow,
 };
@@ -98,7 +99,6 @@ use seismon_utils::{QAngles, QString};
 use serde::Deserialize;
 use snafu::Snafu;
 use sound::SoundError;
-use wgpu::BlendState;
 
 // connections are tried 3 times, see
 // https://github.com/id-Software/Quake/blob/master/WinQuake/net_dgrm.c#L1248
@@ -270,6 +270,9 @@ pub fn default_world_camera() -> impl Bundle {
     (
         Name::new("World Camera"),
         Camera3d::default(),
+        // Cameras with the same target share their intermediate texture, so the world is left there
+        // for the overlay camera, which post-processes and outputs both at once.
+        Camera { output_mode: bevy::camera::CameraOutputMode::Skip, ..default() },
         // Needed by blob shadows, which darken the surfaces found in the depth prepass.
         bevy::core_pipeline::prepass::DepthPrepass,
         Projection::Perspective(PerspectiveProjection { fov: 90_f32.to_radians(), ..default() }),
@@ -279,6 +282,8 @@ pub fn default_world_camera() -> impl Bundle {
             -std::f32::consts::FRAC_PI_2,
             0.,
         )),
+        Tonemapping::None,
+        DebandDither::Disabled,
         Visibility::Visible,
         Template,
     )
@@ -302,6 +307,40 @@ pub(crate) type WorldCameraFilter = (
     Without<screenshot::ScreenshotCamera>,
 );
 
+/// Marks the camera that post-processes (bloom, tonemapping, colour shifts) and outputs a view's
+/// world and overlay together. Only the world camera is drawn before it.
+#[derive(Component, Clone, Copy, Default, Debug)]
+pub struct CompositesView;
+
+/// The overlay camera normally draws over the world camera's image. If the world camera isn't
+/// drawing (e.g. full CSQC that didn't call `renderscene`) it clears it instead, rather than
+/// showing a stale frame.
+fn clear_overlay_without_world(
+    worlds: Query<(&Camera, &systems::frame::ViewFor), WorldCameraFilter>,
+    mut overlays: Query<
+        (&mut Camera, &systems::frame::ViewFor),
+        (
+            With<CompositesView>,
+            // Disjoint from `WorldCameraFilter`.
+            With<bevy::camera::visibility::RenderLayers>,
+            Without<screenshot::ScreenshotOverlayOf>,
+            Without<screenshot::ScreenshotCamera>,
+        ),
+    >,
+) {
+    for (mut camera, view) in &mut overlays {
+        let world_drawn = worlds.iter().any(|(world, of)| of.0 == view.0 && world.is_active);
+        let clears = !matches!(camera.clear_color, ClearColorConfig::None);
+        if clears == world_drawn {
+            camera.clear_color = if world_drawn {
+                ClearColorConfig::None
+            } else {
+                ClearColorConfig::Custom(Color::BLACK)
+            };
+        }
+    }
+}
+
 /// The default set of components for the camera used to render the viewmodel and UI.
 pub fn default_overlay_camera() -> impl Bundle {
     (
@@ -310,13 +349,21 @@ pub fn default_overlay_camera() -> impl Bundle {
         Camera2d,
         Camera {
             order: 1,
-            clear_color: ClearColorConfig::Custom(Color::srgba(0., 0., 0., 0.)),
+            // Draws over the world camera's image, which shares this camera's intermediate texture.
+            // See `clear_overlay_without_world` for when there isn't one.
+            clear_color: ClearColorConfig::None,
+            // The intermediate texture covers the whole target.
             output_mode: bevy::camera::CameraOutputMode::Write {
-                blend_state: Some(BlendState::ALPHA_BLENDING),
+                blend_state: None,
                 clear_color: ClearColorConfig::None,
             },
             ..Default::default()
         },
+        CompositesView,
+        // Only the viewmodel is drawn here, so one cluster is plenty and makes clustering nearly free.
+        // `ClusterConfig::None` would be cheaper still, but Bevy's GPU clustering then makes a
+        // zero-sized texture, which fails validation.
+        bevy::light::cluster::ClusterConfig::Single,
         IsDefaultUiCamera,
         RenderLayers::layer(OVERLAY_RENDER_LAYER),
         // Approximated from Source engine default FoV
@@ -544,6 +591,7 @@ where
                     .after(systems::apply_local_view_angles)
                     .before(TransformSystems::Propagate),
             )
+            .add_systems(PostUpdate, clear_overlay_without_world.after(view::apply_refdef))
             .add_systems(
                 PostUpdate,
                 systems::handle_signon
