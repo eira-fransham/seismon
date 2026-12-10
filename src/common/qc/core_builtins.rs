@@ -259,22 +259,24 @@ fn find(
     matching: &[u8],
 ) -> Result<Entity, anyhow::Error> {
     crate::perf_count!(QC_FIND_SCANS);
-    let Some(name) = ctx.storage.field_name(ctx.world, field) else {
-        return Err(qc_error(format!("find: invalid field {field}")));
+    let Some(field_handle) = ctx.storage.field_at(ctx.world, field) else {
+        return match ctx.storage.field_name(ctx.world, field) {
+            // A field that the storage doesn't have finds nothing.
+            Some(_) => Ok(ctx.root),
+            None => Err(qc_error(format!("find: invalid field {field}"))),
+        };
     };
-
-    debug!("Finding {} for field {name}", String::from_utf8_lossy(matching));
-
-    let Some(field) = ctx.storage.field(ctx.world, &name) else {
-        return Ok(ctx.root);
-    };
+    let field = field_handle;
 
     // A removed `start` continues from the edict it had, as `PF_Find` does.
     let mut edict = edict_of(ctx, start);
+    if let Some(found) = ctx.storage.clone().find_string(ctx.world, edict, field, matching) {
+        return Ok(found.unwrap_or(ctx.root));
+    }
     while let Some((next, ent)) = ctx.storage.next_edict(ctx.world, edict) {
         edict = next;
         let Ok(QcValue::String(s)) = ctx.storage.get_field(ctx.world, ent, field) else {
-            debug!("No string field {} on {:?}", name, ent);
+            debug!("No string field {field:?} on {ent:?}");
             continue;
         };
 

@@ -8,6 +8,7 @@
 pub mod builtins;
 pub mod edict;
 pub mod fields;
+pub mod find_index;
 pub mod globals;
 
 use std::sync::Arc;
@@ -80,9 +81,11 @@ pub fn vm_config(backend: Backend) -> QcVmConfig {
             missing_arguments: MissingArguments::Stale,
             max_statements: QC_MAX_STATEMENTS,
             backend,
-            // Fields and globals are plain component data that only builtins and the engine
-            // change, so they can be cached between builtin calls (see `QcStorageImpl`).
-            cache_host_access: true,
+            // Not cached: `VmStorage` reads fields and globals directly from their components
+            // (see `QcStorageImpl::field_access`), which costs less than filling the cache and
+            // flushing it before every builtin call. On `qbj3_hcm` the cache made ticks ~10%
+            // slower.
+            cache_host_access: false,
             // Builtins are registered before any VM loads.
             cache_builtins: true,
         })
@@ -162,6 +165,42 @@ impl QcStorageImpl for ServerQcStorage {
         let tables = tables(world)?;
         let (globals, worldspawn) = (tables.globals.clone(), tables.worldspawn);
         globals.set_by(world, worldspawn, global, value).map_err(field_error)
+    }
+
+    fn field_at(&self, world: &World, offset: u16) -> Option<QcHandle> {
+        let fields = &world.get_resource::<QcTables>()?.fields;
+        fields.handle(fields.name_at(offset)?)
+    }
+
+    fn find_string(
+        &self,
+        world: &mut World,
+        after: usize,
+        field: QcHandle,
+        value: &[u8],
+    ) -> Option<Option<Entity>> {
+        if field.kind != bevy_qcvm_scripting::qcvm::Type::String {
+            return None;
+        }
+        let after = u16::try_from(after).ok()?;
+        let fields = world.get_resource::<QcTables>()?.fields.clone();
+        let found = world.resource_scope(|world, mut table: Mut<EdictTable>| {
+            table.bypass_change_detection().find_string(field.index, after, value, |index, entity| {
+                match fields.get_by(world, entity, QcHandle { kind: field.kind, index }) {
+                    Ok(QcValue::String(s)) => s.as_bytes().map(Box::from),
+                    _ => None,
+                }
+            })
+        });
+        Some(found.map(|(_, entity)| entity))
+    }
+
+    fn field_access(&self, world: &World, field: QcHandle) -> Option<storage::DirectAccess> {
+        tables(world).ok()?.fields.direct_access(field)
+    }
+
+    fn global_access(&self, world: &World, global: QcHandle) -> Option<storage::DirectAccess> {
+        tables(world).ok()?.globals.direct_access(global)
     }
 
     fn edict(&self, world: &World, entity: Entity) -> Option<usize> {

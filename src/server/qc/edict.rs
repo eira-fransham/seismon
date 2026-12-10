@@ -34,6 +34,8 @@ pub struct EdictTable {
     recycled: Vec<u16>,
     /// The edict numbers that removed entities had, for debugging.
     freed: hashbrown::HashMap<Entity, u16>,
+    /// String fields by value, for `find`.
+    pub strings: super::find_index::StringFieldIndex,
 }
 
 impl EdictTable {
@@ -44,7 +46,12 @@ impl EdictTable {
             .take(MAX_ENTITIES)
             .collect();
 
-        Self { slots, recycled: Vec::new(), freed: Default::default() }
+        Self {
+            slots,
+            recycled: Vec::new(),
+            freed: Default::default(),
+            strings: Default::default(),
+        }
     }
 
     /// The entity with edict number `edict`, if it is allocated.
@@ -93,6 +100,7 @@ impl EdictTable {
             self.recycled.push(edict);
         }
         *slot = Slot::Occupied(entity);
+        self.strings.mark(edict);
     }
 
     /// Frees slot `edict`. Does nothing if it is already free.
@@ -108,6 +116,34 @@ impl EdictTable {
         self.freed.insert(entity, edict);
         *slot = Slot::Vacant;
         self.recycled.push(edict);
+        self.strings.remove(edict);
+    }
+
+    /// The first entity after edict `after` whose string field `field` is `value`, using
+    /// [`EdictTable::strings`]. `read` reads a string field of an entity.
+    pub fn find_string(
+        &mut self,
+        field: u32,
+        after: u16,
+        value: &[u8],
+        read: impl Fn(u32, Entity) -> Option<Box<[u8]>>,
+    ) -> Option<(u16, Entity)> {
+        let Self { slots, strings, .. } = self;
+        let entity = |edict: u16| match slots.get(edict as usize) {
+            Some(Slot::Occupied(entity)) => Some(*entity),
+            _ => None,
+        };
+        let edicts = || {
+            slots
+                .iter()
+                .enumerate()
+                .filter_map(|(edict, slot)| match slot {
+                    Slot::Occupied(entity) => Some((edict as u16, *entity)),
+                    _ => None,
+                })
+                .collect()
+        };
+        strings.find(field, after, value, edicts, entity, read)
     }
 
     /// The edict number that a removed entity had.

@@ -112,9 +112,9 @@ pub struct CommonArgs {
     #[arg(long, default_value_t = 0)]
     seed: u64,
 
-    /// Give up if the level hasn't loaded after this many updates (server bench).
-    #[arg(long, default_value_t = 10_000)]
-    load_frames: usize,
+    /// Give up if the level hasn't loaded after this many seconds (server bench).
+    #[arg(long, default_value_t = 120.)]
+    load_timeout: f64,
 
     /// Also record the frequent spans (each QuakeC call, think, trace and trigger touch), with
     /// the `trace` feature. These have a noticeable cost.
@@ -185,8 +185,10 @@ impl CommonArgs {
 
         let detailed = if self.detailed_spans { "trace" } else { "off" };
 
-        let base =
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=error,naga=warn".to_owned());
+        let base = std::env::var("RUST_LOG").unwrap_or_else(|_| {
+            // Cranelift logs every function's IR at `info`, which slows compiling QuakeC a lot.
+            "info,wgpu=error,naga=warn,cranelift_jit=warn,cranelift_codegen=warn".to_owned()
+        });
         format!("{base},{DETAILED_SPANS_TARGET}={detailed}")
     }
 

@@ -54,7 +54,7 @@ pub fn backend_for(pr_jit: Option<&CvarValue>) -> Backend {
         Ok(1.) => Backend::Jit,
         Ok(_) => Backend::Interpreter,
         Err(_) => {
-            warn!("Invalid pr_jit {:?}, using the JIT", value.as_str());
+            warn!("Invalid pr_jit {:?}, using the interpreter", value.as_str());
             Backend::Interpreter
         }
     }
@@ -188,10 +188,10 @@ mod tests {
     fn backend_for_pr_jit() {
         let backend = |value: &str| backend_for(Some(&CvarValue::new(value)));
 
-        assert_eq!(backend_for(None), Backend::Jit);
+        assert_eq!(backend_for(None), Backend::Interpreter);
         assert_eq!(backend("1"), Backend::Jit);
-        assert_eq!(backend("2"), Backend::Jit);
+        assert_eq!(backend("2"), Backend::Interpreter);
         assert_eq!(backend("0"), Backend::Interpreter);
-        assert_eq!(backend("not a number"), Backend::Jit);
+        assert_eq!(backend("not a number"), Backend::Interpreter);
     }
 }

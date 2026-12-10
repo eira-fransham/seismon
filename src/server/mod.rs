@@ -2001,6 +2001,7 @@ pub mod systems {
             let mut render = ctx.render_mut(worldspawn)?;
             render.model = world_model_name;
             render.modelindex = 1.;
+            qc::fields::mark_strings_changed(ctx.world, worldspawn);
             let mut phys = ctx.phys_mut(worldspawn)?;
             phys.set_solid(EntitySolid::Bsp);
             phys.movetype = MoveKind::Push as u32 as f32;

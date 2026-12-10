@@ -167,11 +167,14 @@ impl HeadlessServer {
     }
 
     /// Starts `map` and signs on as client 0, returning the messages the server sent while doing
-    /// so. Fails if the level doesn't load within `max_frames` updates.
+    /// so. Fails if the level doesn't load within `timeout`.
+    ///
+    /// This is a time rather than a number of updates, as loading (e.g. compiling QuakeC) happens
+    /// on other threads while updates spin.
     pub fn load_map_and_sign_on(
         &mut self,
         map: &str,
-        max_frames: usize,
+        timeout: std::time::Duration,
     ) -> Result<Vec<ServerMessage>, String> {
         self.run_cmd(&format!("map {map}"));
 
@@ -179,9 +182,10 @@ impl HeadlessServer {
         let mut messages = Vec::new();
 
         // Wait for the level to load and the server to spawn (it sends the sign-on data).
-        for frame in 0.. {
-            if frame >= max_frames {
-                return Err(format!("{map} didn't load in {max_frames} updates"));
+        let start = std::time::Instant::now();
+        loop {
+            if start.elapsed() >= timeout {
+                return Err(format!("{map} didn't load in {timeout:?}"));
             }
             self.update();
             let world_messages = self.server_world().resource::<Messages<ServerMessage>>();

@@ -20,7 +20,10 @@ use qcvm_defs_quake1::FieldAddr;
 use snafu::Snafu;
 
 use crate::{
-    common::{qc::QcHandle, script::ScriptVar},
+    common::{
+        qc::{QcHandle, storage::DirectAccess},
+        script::ScriptVar,
+    },
     server::qc::{edict::Edict, is_storable},
 };
 
@@ -48,6 +51,17 @@ pub struct Accessor {
     pub kind: Type,
     pub get: Getter,
     pub set: Setter,
+}
+
+impl Accessor {
+    /// Direct access through these accessors.
+    pub fn direct(self) -> DirectAccess {
+        let Self { get, set, .. } = self;
+        DirectAccess {
+            get: Arc::new(get),
+            set: Arc::new(move |world, entity, value| set(world, entity, value).map_err(anyhow::Error::new)),
+        }
+    }
 }
 
 pub(crate) fn type_mismatch(expected: Type, value: &QcValue) -> FieldError {
@@ -506,6 +520,26 @@ impl QcFieldTable {
             .ok_or_else(|| FieldError::NoSuchField { name: format!("#{}", handle.index) })
     }
 
+    /// A direct way to access the field `handle` (see [`QcStorageImpl::field_access`]).
+    ///
+    /// [`QcStorageImpl::field_access`]: crate::common::qc::QcStorageImpl::field_access
+    pub fn direct_access(self: &Arc<Self>, handle: QcHandle) -> Option<DirectAccess> {
+        let (_, access) = self.access(handle).ok()?;
+        Some(match access {
+            // Strings go through `set_by`, which keeps the `find` index up to date.
+            FieldAccess::Component(accessor) if accessor.kind != Type::String => accessor.direct(),
+            FieldAccess::Component(_) | FieldAccess::Extra { .. } => {
+                let (get_table, set_table) = (self.clone(), self.clone());
+                DirectAccess {
+                    get: Arc::new(move |world, entity| get_table.get_by(world, entity, handle).ok()),
+                    set: Arc::new(move |world, entity, value| {
+                        set_table.set_by(world, entity, handle, value).map_err(anyhow::Error::new)
+                    }),
+                }
+            }
+        })
+    }
+
     pub fn get(&self, world: &World, entity: Entity, name: &str) -> Result<QcValue, FieldError> {
         self.get_by(world, entity, self.handle_or_err(name)?)
     }
@@ -565,6 +599,21 @@ impl QcFieldTable {
         handle: QcHandle,
         value: QcValue,
     ) -> Result<(), FieldError> {
+        let is_string = matches!(value, QcValue::String(_));
+        self.set_by_unindexed(world, entity, handle, value)?;
+        if is_string {
+            mark_strings_changed(world, entity);
+        }
+        Ok(())
+    }
+
+    fn set_by_unindexed(
+        &self,
+        world: &mut World,
+        entity: Entity,
+        handle: QcHandle,
+        value: QcValue,
+    ) -> Result<(), FieldError> {
         match self.access(handle)?.1 {
             FieldAccess::Component(accessor) => (accessor.set)(world, entity, value),
             FieldAccess::Extra { slot, kind } => {
@@ -593,6 +642,18 @@ impl QcFieldTable {
                 Ok(())
             }
         }
+    }
+}
+
+/// Tells the `find` index that a string field of `entity` changed (see
+/// [`StringFieldIndex`](super::find_index::StringFieldIndex)). Code that stores strings in fields
+/// without going through a [`QcFieldTable`] must call this.
+pub fn mark_strings_changed(world: &mut World, entity: Entity) {
+    let Some(&Edict(edict)) = world.get::<Edict>(entity) else {
+        return;
+    };
+    if let Some(mut edicts) = world.get_resource_mut::<super::edict::EdictTable>() {
+        edicts.bypass_change_detection().strings.mark(edict);
     }
 }
 

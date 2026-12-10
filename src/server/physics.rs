@@ -98,6 +98,7 @@ impl ServerCtx<'_> {
         let mut render = self.render_mut(ent_id)?;
         render.model = model_name;
         render.modelindex = model_id as _;
+        crate::server::qc::fields::mark_strings_changed(self.world, ent_id);
 
         // Brush models (which the server has loaded) use their actual size, and the null model has
         // no size. Likewise for non-precached models.

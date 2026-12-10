@@ -66,7 +66,10 @@ pub fn run(args: ServerArgs) -> Result<Report, String> {
     }
 
     let load_start = Instant::now();
-    let signon = server.load_map_and_sign_on(&common.map, common.load_frames)?;
+    let signon = server.load_map_and_sign_on(
+        &common.map,
+        std::time::Duration::from_secs_f64(common.load_timeout),
+    )?;
     info!(
         "Loaded {} in {:.2}s ({} sign-on messages)",
         common.map,

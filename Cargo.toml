@@ -234,6 +234,11 @@ opt-level = 3
 opt-level = 3
 
 [patch.crates-io]
+# Local QuakeC VM and bridge, for performance work (see the qbj3_hcm profiling report).
+qcvm = { path = "../bevy_mod_scripting_qcvm/crates/qcvm" }
+bevy_qcvm_scripting = { path = "../bevy_mod_scripting_qcvm/crates/bevy_qcvm_scripting" }
+qcvm-defs-quake1 = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-quake1" }
+qcvm-defs-csqc = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-csqc" }
 # See https://github.com/HK416/bevy_open_vat/pull/1
 bevy_open_vat = { git = "https://github.com/eira-fransham/bevy_open_vat.git", branch = "animation-blending" }
 
