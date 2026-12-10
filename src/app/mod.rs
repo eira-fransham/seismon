@@ -124,7 +124,7 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
             ..default()
         })
         .set(LogPlugin {
-            filter: "wgpu=error,naga=warn,cranelift_jit=warn".into(),
+            filter: "wgpu=error,naga=warn,cranelift_jit=warn,symphonia_format_riff=warn".into(),
             ..Default::default()
         })
         .set(ImagePlugin::default().with_default_sampler(ImageSamplerDescriptor {
