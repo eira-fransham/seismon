@@ -7869,7 +7869,7 @@ dependencies = [
 
 [[package]]
 name = "seismon"
-version = "0.5.0-pre-0"
+version = "0.5.0-pre-1"
 dependencies = [
  "anyhow",
  "arrayvec",
