@@ -264,6 +264,60 @@ struct AreaBranch {
 pub struct Collision {
     area_nodes: ArrayVec<AreaNode, NUM_AREA_NODES>,
     models: Vec<Model>,
+    point_contents: PointContentsCache,
+}
+
+/// The world's contents at recently queried points.
+///
+/// The world's tree never changes, so this is exact. QuakeC often asks about the same points
+/// every frame: QBJ3, for instance, checks the water level of every monster each frame, and most
+/// monsters are standing still. A lookup here is much cheaper than walking a large map's tree.
+struct PointContentsCache(parking_lot::Mutex<Box<[PointContentsEntry]>>);
+
+/// A point (by the bits of its coordinates) and the world's contents there. `None` is empty.
+type PointContentsEntry = Option<([u32; 3], BspLeafContents)>;
+
+impl PointContentsCache {
+    /// The number of entries. Points map to a single entry each, which a new point replaces.
+    const LEN: usize = 1 << 15;
+
+    fn new() -> Self {
+        Self(parking_lot::Mutex::new(vec![None; Self::LEN].into_boxed_slice()))
+    }
+
+    /// The contents at `point`, from the cache or from `lookup`.
+    fn get_or_insert(
+        &self,
+        point: Vec3,
+        lookup: impl FnOnce() -> BspLeafContents,
+    ) -> BspLeafContents {
+        let key = point.to_array().map(f32::to_bits);
+        // Fibonacci hashing of the coordinates' bits; `LEN` is a power of 2.
+        let mixed =
+            key[0] as u64 ^ (key[1] as u64) << 21 ^ (key[2] as u64) << 42 ^ (key[2] as u64) >> 22;
+        let index = (mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - Self::LEN.trailing_zeros()))
+            as usize;
+
+        let mut entries = self.0.lock();
+        match entries[index] {
+            Some((k, contents)) if k == key => contents,
+            _ => {
+                let contents = lookup();
+                entries[index] = Some((key, contents));
+                contents
+            }
+        }
+    }
+
+    fn clear(&self) {
+        self.0.lock().fill(None);
+    }
+}
+
+impl std::fmt::Debug for PointContentsCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PointContentsCache").finish_non_exhaustive()
+    }
 }
 
 impl Collision {
@@ -279,7 +333,7 @@ impl Collision {
         // take ownership of all brush models
         models.append(&mut brush_models);
 
-        Collision { area_nodes, models }
+        Collision { area_nodes, models, point_contents: PointContentsCache::new() }
     }
 
     pub fn models(&self) -> &[Model] {
@@ -288,6 +342,9 @@ impl Collision {
 
     /// Inserts a .bsp from a separate file (ammo boxes, explosives etc)
     pub fn insert_model(&mut self, index: usize, model: Model) {
+        if index == 1 {
+            self.point_contents.clear();
+        }
         if index >= self.models.len() {
             self.models.resize_with(index + 1, || Model::none(""));
         }
@@ -295,10 +352,10 @@ impl Collision {
     }
 
     pub fn contents_at_point(&self, point: Vec3) -> BspLeafContents {
-        match self.models[1].kind() {
+        self.point_contents.get_or_insert(point, || match self.models[1].kind() {
             ModelKind::Brush(brush) => brush.hull(0).unwrap().contents_at_point(point).unwrap(),
             _ => unimplemented!("Non-brush worldmodel"),
-        }
+        })
     }
 
     /// Lists the triggers in area node `area_id` and its children that the entity touches.
@@ -315,16 +372,40 @@ impl Collision {
         ent_id: Entity,
         area_id: usize,
     ) -> Result<(), CollisionError> {
-        let Ok(ent) = ents.get(world, ent_id) else {
+        let Ok(ent) = ents.bounds(world, ent_id) else {
             return Ok(());
         };
+        self.list_touched_triggers_in(ents, world, touched, ent_id, &ent, area_id)
+    }
 
+    /// See [`Self::list_touched_triggers`]. `ent` is the bounds of `ent_id`.
+    fn list_touched_triggers_in<C: CollisionEntities>(
+        &self,
+        ents: &C,
+        world: &World,
+        touched: &mut Vec<Entity>,
+        ent_id: Entity,
+        ent: &CollisionBounds,
+        area_id: usize,
+    ) -> Result<(), CollisionError> {
         'next_trigger: for trigger_id in
             self.area_nodes[area_id].triggers.iter().filter_map(|&e| ents.edict_entity(world, e))
         {
             if trigger_id == ent_id {
                 // Don't trigger self.
                 continue;
+            }
+
+            // Most triggers in an area don't touch the entity, so check that first, as it only
+            // needs the trigger's bounds.
+            let Ok(bounds) = ents.bounds(world, trigger_id) else {
+                continue;
+            };
+            for i in 0..3 {
+                if ent.absmin[i] > bounds.absmax[i] || ent.absmax[i] < bounds.absmin[i] {
+                    // Entities are not touching.
+                    continue 'next_trigger;
+                }
             }
 
             let Ok(trigger) = ents.get(world, trigger_id) else {
@@ -337,13 +418,6 @@ impl Collision {
                 continue;
             }
 
-            for i in 0..3 {
-                if ent.absmin[i] > trigger.absmax[i] || ent.absmax[i] < trigger.absmin[i] {
-                    // Entities are not touching.
-                    continue 'next_trigger;
-                }
-            }
-
             touched.push(trigger_id);
         }
 
@@ -352,10 +426,10 @@ impl Collision {
             self.area_nodes[area_id].kind
         {
             if ent.absmax[axis as usize] > dist {
-                self.list_touched_triggers(ents, world, touched, ent_id, front)?;
+                self.list_touched_triggers_in(ents, world, touched, ent_id, ent, front)?;
             }
             if ent.absmin[axis as usize] < dist {
-                self.list_touched_triggers(ents, world, touched, ent_id, back)?;
+                self.list_touched_triggers_in(ents, world, touched, ent_id, ent, back)?;
             }
         }
 
@@ -913,6 +987,26 @@ mod test {
         ) -> Result<(), CollisionError> {
             world.get_mut::<TestEnt>(entity).unwrap().link = link;
             Ok(())
+        }
+    }
+
+    #[test]
+    fn cached_point_contents_match_the_hull() {
+        let model = BrushModel::solid_box(Vec3::splat(-64.), Vec3::splat(64.)).unwrap();
+        let hull = model.hull(0).unwrap();
+        let collision = Collision::new(vec![Model::from_brush_model("world", model.clone())]);
+        // Enough points that some share cache entries, each asked about twice.
+        let points: Vec<Vec3> = (0..2 * PointContentsCache::LEN)
+            .map(|i| Vec3::new((i % 200) as f32 - 100., (i / 200 % 200) as f32 - 100., -0.5))
+            .collect();
+        for _ in 0..2 {
+            for &point in &points {
+                assert_eq!(
+                    collision.contents_at_point(point),
+                    hull.contents_at_point(point).unwrap(),
+                    "at {point}"
+                );
+            }
         }
     }
 

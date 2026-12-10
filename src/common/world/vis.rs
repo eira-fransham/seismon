@@ -5,7 +5,7 @@
 
 use std::{ops::ControlFlow, sync::Arc};
 
-use bevy::{ecs::resource::Resource, math::Vec3};
+use bevy::{ecs::resource::Resource, math::Vec3, utils::default};
 use bitvec::{field::BitField, slice::BitSlice, vec::BitVec};
 use qbsp::{
     BspData,
@@ -28,6 +28,23 @@ pub struct Vis {
     visleafs: usize,
     /// Whether the map was compiled without visibility data, in which case everything is visible.
     no_vis: bool,
+    /// See [`Vis::box_leaves_cache`].
+    box_leaves: Arc<parking_lot::Mutex<BoxLeavesCache>>,
+}
+
+/// The leaves that boxes touch, by slot (e.g. the edict of the entity whose bounds they are).
+///
+/// The leaves only depend on the box, so a slot's are only found again when its box changes.
+/// Most entities don't move most frames.
+#[derive(Default)]
+pub struct BoxLeavesCache {
+    slots: Vec<Option<BoxLeaves>>,
+}
+
+struct BoxLeaves {
+    mins: Vec3,
+    maxs: Vec3,
+    leaves: Vec<u32>,
 }
 
 impl Vis {
@@ -39,7 +56,7 @@ impl Vis {
             .map_or(data.leaves.len().saturating_sub(1), |visleafs| visleafs as usize);
         let no_vis = data.visibility.visdata.is_empty();
 
-        Self { data, visleafs, no_vis }
+        Self { data, visleafs, no_vis, box_leaves: default() }
     }
 
     /// The number of bits a leaf set needs.
@@ -201,6 +218,40 @@ impl Vis {
             }
         })
         .is_break()
+    }
+
+    /// The cache for [`Self::box_visible_cached`], shared by the clones of this.
+    pub fn box_leaves_cache(&self) -> parking_lot::MutexGuard<'_, BoxLeavesCache> {
+        self.box_leaves.lock()
+    }
+
+    /// Like [`Self::box_visible`], but with the leaves that the box touches remembered in
+    /// `cache`'s `slot`, and only found again when the box is different.
+    pub fn box_visible_cached(
+        &self,
+        cache: &mut BoxLeavesCache,
+        slot: usize,
+        mins: Vec3,
+        maxs: Vec3,
+        pvs: &BitVec,
+    ) -> bool {
+        if cache.slots.len() <= slot {
+            cache.slots.resize_with(slot + 1, || None);
+        }
+        let entry = &mut cache.slots[slot];
+        let stale = !entry.as_ref().is_some_and(|e| e.mins == mins && e.maxs == maxs);
+        if stale {
+            let mut leaves = entry.take().map(|e| e.leaves).unwrap_or_default();
+            leaves.clear();
+            let _ = self.leaves_in_box(mins, maxs, |leaf| {
+                leaves.push(leaf as u32);
+                ControlFlow::Continue(())
+            });
+            *entry = Some(BoxLeaves { mins, maxs, leaves });
+        }
+
+        let leaves = &entry.as_ref().expect("Filled above").leaves;
+        leaves.iter().any(|&leaf| pvs.get(leaf as usize).is_some_and(|bit| *bit))
     }
 
     /// Whether a sound whose source leaf has the potentially audible set `source` (see
@@ -365,6 +416,26 @@ mod tests {
             assert!(thin[leaf]);
             for visible in thin.iter_ones() {
                 assert!(fat[visible], "Leaf {leaf}'s fat PVS is missing {visible}");
+            }
+        }
+    }
+
+    #[test]
+    fn cached_box_visibility_matches_uncached() {
+        let vis = lq_e0m1();
+        let mut cache = BoxLeavesCache::default();
+        let mut pvs = BitVec::new();
+        vis.leaf_pvs(leaf_centre(&vis, 1), &mut pvs);
+        // One slot whose box moves between leaves, and one slot per leaf that stays put.
+        for leaf in 1..=vis.visleafs {
+            let centre = leaf_centre(&vis, leaf);
+            for (slot, size) in [(0, 16.), (leaf, 1.), (leaf, 1.), (leaf, 64.)] {
+                let (mins, maxs) = (centre - size, centre + size);
+                assert_eq!(
+                    vis.box_visible_cached(&mut cache, slot, mins, maxs, &pvs),
+                    vis.box_visible(mins, maxs, &pvs),
+                    "slot {slot}, box {mins}..{maxs}"
+                );
             }
         }
     }

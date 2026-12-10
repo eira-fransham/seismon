@@ -202,10 +202,11 @@ impl ServerCtx<'_> {
     }
 
     fn ent_physics(&mut self, ent_id: Entity, frame_time: Duration) -> Result<(), ServerError> {
-        let server_vars = self.server_vars()?;
-
         match self.phys(ent_id)?.move_kind()? {
-            MoveKind::Walk => self.physics_walk(ent_id, frame_time, &server_vars)?,
+            MoveKind::Walk => {
+                let server_vars = self.server_vars()?;
+                self.physics_walk(ent_id, frame_time, &server_vars)?
+            }
 
             MoveKind::Push => self.physics_push(ent_id, frame_time)?,
             MoveKind::NoClip => self.physics_noclip(ent_id, frame_time)?,
@@ -861,15 +862,17 @@ impl ServerCtx<'_> {
         // Entities which have been moved, and where they were moved from.
         let mut moved = Vec::<(Entity, Vec3)>::new();
 
+        // Every other entity is checked, so look them up through a query rather than finding
+        // their components each time. Removed entities have no `Edict`.
+        let mut entities = self.world.query_filtered::<&EntPhysics, With<qc::edict::Edict>>();
+
         // See if any solid entities are inside the final position.
         for other_id in
             self.edicts().range(1..).map(|(_, e)| e).filter(|e| *e != pusher_id).collect::<Vec<_>>()
         {
-            if !self.exists(other_id) {
+            let Ok(other) = entities.get(self.world, other_id) else {
                 continue;
-            }
-
-            let other = self.phys(other_id)?;
+            };
 
             if matches!(other.move_kind()?, MoveKind::Push | MoveKind::None | MoveKind::NoClip) {
                 continue;

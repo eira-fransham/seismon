@@ -104,10 +104,61 @@ pub enum BspCollisionNodeChild {
     Contents(BspLeafContents),
 }
 
+impl BspCollisionNodeChild {
+    /// This child in a node's compact form: a node index if it isn't negative, otherwise the
+    /// negated contents.
+    const fn encode(self) -> i32 {
+        match self {
+            Self::Node(n) => {
+                assert!(n <= i32::MAX as usize, "too many collision nodes");
+                n as i32
+            }
+            Self::Contents(c) => -(c as i32),
+        }
+    }
+
+    /// The child encoded as `raw` by [`Self::encode`].
+    #[inline]
+    fn decode(raw: i32) -> Self {
+        if raw >= 0 { Self::Node(raw as usize) } else { Self::Contents(decode_contents(raw)) }
+    }
+}
+
+/// The contents of a negative compact child (see [`BspCollisionNodeChild::encode`]).
+#[inline]
+fn decode_contents(raw: i32) -> BspLeafContents {
+    // Only valid contents are ever encoded.
+    BspLeafContents::from_i32(-raw).unwrap_or(BspLeafContents::Solid)
+}
+
+/// A node of a collision hull's tree. This is compact (12 bytes), as walking the trees of large
+/// maps is mostly waiting on memory.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct BspCollisionNode {
-    plane_id: usize,
-    children: [BspCollisionNodeChild; 2],
+    plane_id: u32,
+    /// The front and back children, encoded by [`BspCollisionNodeChild::encode`].
+    children: [i32; 2],
+}
+
+impl BspCollisionNode {
+    const fn new(plane_id: usize, children: [BspCollisionNodeChild; 2]) -> Self {
+        assert!(plane_id <= u32::MAX as usize, "too many planes");
+        Self { plane_id: plane_id as u32, children: [children[0].encode(), children[1].encode()] }
+    }
+
+    fn plane_id(&self) -> usize {
+        self.plane_id as usize
+    }
+
+    /// The child on side `side` (0 for the front, 1 for the back).
+    #[inline]
+    fn child(&self, side: usize) -> BspCollisionNodeChild {
+        BspCollisionNodeChild::decode(self.children[side])
+    }
+
+    fn children(&self) -> [BspCollisionNodeChild; 2] {
+        [self.child(0), self.child(1)]
+    }
 }
 
 /// The number of planes (and nodes) in a box hull: one for each face.
@@ -195,7 +246,7 @@ impl<'a> BspCollisionHull<'a> {
                 let children =
                     if id.is_multiple_of(2) { [outward, inward] } else { [inward, outward] };
 
-                BspCollisionNode { plane_id: id, children }
+                BspCollisionNode::new(id, children)
             }
         }
     }
@@ -236,12 +287,22 @@ impl<'a> BspCollisionHull<'a> {
         node: usize,
         point: Vec3,
     ) -> Result<BspLeafContents, HullError> {
+        if let NodesAndPlanes::Borrowed { planes, nodes } = self.nodes_and_planes {
+            // The common case, as a tight loop over the compact nodes.
+            let mut current = node as i32;
+            while current >= 0 {
+                let node = &nodes[current as usize];
+                let side = planes[node.plane_id()].point_side(point) as usize;
+                current = node.children[side];
+            }
+            return Ok(decode_contents(current));
+        }
+
         let mut current_node = self.node(node);
-
         loop {
-            let plane = self.plane(current_node.plane_id);
+            let plane = self.plane(current_node.plane_id());
 
-            match current_node.children[plane.point_side(point) as usize] {
+            match current_node.child(plane.point_side(point) as usize) {
                 BspCollisionNodeChild::Contents(c) => return Ok(c),
                 BspCollisionNodeChild::Node(n) => current_node = self.node(n),
             }
@@ -280,7 +341,7 @@ impl<'a> BspCollisionHull<'a> {
             // this is an internal node, keep searching for a leaf
             BspCollisionNodeChild::Node(n) => {
                 let node = self.node(*n);
-                let plane = self.plane(node.plane_id);
+                let plane = self.plane(node.plane_id());
 
                 (node, plane)
             }
@@ -308,7 +369,7 @@ impl<'a> BspCollisionHull<'a> {
             LinePlaneIntersect::NoIntersection(side) => {
                 debug!("No intersection");
                 self.recursive_trace(
-                    &node.children[side as usize],
+                    &node.child(side as usize),
                     start,
                     end,
                     start_ratio,
@@ -327,7 +388,7 @@ impl<'a> BspCollisionHull<'a> {
 
                 // calculate the near subtrace
                 if !self.recursive_trace(
-                    &node.children[near_side as usize],
+                    &node.child(near_side as usize),
                     start,
                     mid,
                     start_ratio,
@@ -337,10 +398,10 @@ impl<'a> BspCollisionHull<'a> {
                     return Ok(false);
                 }
 
-                let far_contents = match &node.children[far_side as usize] {
-                    BspCollisionNodeChild::Contents(c) => *c,
+                let far_contents = match node.child(far_side as usize) {
+                    BspCollisionNodeChild::Contents(c) => c,
                     BspCollisionNodeChild::Node(far_n) => {
-                        self.contents_at_point_node(*far_n, mid)?
+                        self.contents_at_point_node(far_n, mid)?
                     }
                 };
 
@@ -349,7 +410,7 @@ impl<'a> BspCollisionHull<'a> {
                     // on the near side of this plane, so must not be tested against the far
                     // subtree.
                     return self.recursive_trace(
-                        &node.children[far_side as usize],
+                        &node.child(far_side as usize),
                         mid,
                         end,
                         mid_ratio,
@@ -443,7 +504,7 @@ impl<'a> BspCollisionHull<'a> {
 
         rank_lists[rank].insert(node_id);
 
-        for child in self.node(node_id).children.iter() {
+        for child in self.node(node_id).children().iter() {
             match child {
                 BspCollisionNodeChild::Node(n) => {
                     result += &format!("    n{node_id} -> n{n}\n");
@@ -585,10 +646,10 @@ impl BrushModel {
             .nodes
             .iter()
             .map(|node| {
-                Ok(BspCollisionNode {
-                    plane_id: node.plane_idx as usize,
-                    children: [render_child(*node.front)?, render_child(*node.back)?],
-                })
+                Ok(BspCollisionNode::new(
+                    node.plane_idx as usize,
+                    [render_child(*node.front)?, render_child(*node.back)?],
+                ))
             })
             .collect::<Result<Arc<[_]>, HullError>>()?;
 
@@ -597,10 +658,12 @@ impl BrushModel {
         let clip_nodes = data
             .clip_nodes
             .iter()
-            .map(|node| BspCollisionNode {
-                plane_id: node.plane_idx as usize,
-                children: [*node.front, *node.back]
-                    .map(|child| clip_child(child, short_children, num_clip_nodes)),
+            .map(|node| {
+                BspCollisionNode::new(
+                    node.plane_idx as usize,
+                    [*node.front, *node.back]
+                        .map(|child| clip_child(child, short_children, num_clip_nodes)),
+                )
             })
             .collect::<Arc<[_]>>();
 
@@ -654,12 +717,16 @@ impl BrushModel {
             let (plane_offset, node_offset) = (planes.len(), clip_nodes.len());
             *head_node = node_offset + hull.node_id;
             planes.extend(hull.planes());
-            clip_nodes.extend(hull.nodes().map(|node| BspCollisionNode {
-                plane_id: node.plane_id + plane_offset,
-                children: node.children.map(|child| match child {
-                    BspCollisionNodeChild::Node(n) => BspCollisionNodeChild::Node(n + node_offset),
-                    contents => contents,
-                }),
+            clip_nodes.extend(hull.nodes().map(|node| {
+                BspCollisionNode::new(
+                    node.plane_id() + plane_offset,
+                    node.children().map(|child| match child {
+                        BspCollisionNodeChild::Node(n) => {
+                            BspCollisionNodeChild::Node(n + node_offset)
+                        }
+                        contents => contents,
+                    }),
+                )
             }));
         }
 
@@ -819,7 +886,7 @@ mod test {
         ];
         assert_eq!(hull.nodes().len(), expected.len());
         for (i, (node, children)) in hull.nodes().zip(expected).enumerate() {
-            assert_eq!(node, BspCollisionNode { plane_id: i, children }, "node {i}");
+            assert_eq!(node, BspCollisionNode::new(i, children), "node {i}");
         }
     }
 
@@ -871,13 +938,13 @@ mod test {
 
     /// A hull which is solid behind the single (non-axial) plane in `planes`.
     fn half_space(planes: &[Hyperplane; 1]) -> BspCollisionHull<'_> {
-        const NODES: [BspCollisionNode; 1] = [BspCollisionNode {
-            plane_id: 0,
-            children: [
+        const NODES: [BspCollisionNode; 1] = [BspCollisionNode::new(
+            0,
+            [
                 BspCollisionNodeChild::Contents(BspLeafContents::Empty),
                 BspCollisionNodeChild::Contents(BspLeafContents::Solid),
             ],
-        }];
+        )];
 
         BspCollisionHull {
             nodes_and_planes: NodesAndPlanes::Borrowed { planes, nodes: &NODES },

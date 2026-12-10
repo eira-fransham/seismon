@@ -46,12 +46,7 @@ impl EdictTable {
             .take(MAX_ENTITIES)
             .collect();
 
-        Self {
-            slots,
-            recycled: Vec::new(),
-            freed: Default::default(),
-            strings: Default::default(),
-        }
+        Self { slots, recycled: Vec::new(), freed: Default::default(), strings: Default::default() }
     }
 
     /// The entity with edict number `edict`, if it is allocated.

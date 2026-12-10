@@ -59,7 +59,9 @@ impl Accessor {
         let Self { get, set, .. } = self;
         DirectAccess {
             get: Arc::new(get),
-            set: Arc::new(move |world, entity, value| set(world, entity, value).map_err(anyhow::Error::new)),
+            set: Arc::new(move |world, entity, value| {
+                set(world, entity, value).map_err(anyhow::Error::new)
+            }),
         }
     }
 }
@@ -531,7 +533,9 @@ impl QcFieldTable {
             FieldAccess::Component(_) | FieldAccess::Extra { .. } => {
                 let (get_table, set_table) = (self.clone(), self.clone());
                 DirectAccess {
-                    get: Arc::new(move |world, entity| get_table.get_by(world, entity, handle).ok()),
+                    get: Arc::new(move |world, entity| {
+                        get_table.get_by(world, entity, handle).ok()
+                    }),
                     set: Arc::new(move |world, entity, value| {
                         set_table.set_by(world, entity, handle, value).map_err(anyhow::Error::new)
                     }),

@@ -161,7 +161,10 @@ impl QcGlobalTable {
 
     /// A direct way to access the global `handle`, given worldspawn (see
     /// [`QcStorageImpl::global_access`](crate::common::qc::QcStorageImpl::global_access)).
-    pub fn direct_access(&self, handle: QcHandle) -> Option<crate::common::qc::storage::DirectAccess> {
+    pub fn direct_access(
+        &self,
+        handle: QcHandle,
+    ) -> Option<crate::common::qc::storage::DirectAccess> {
         self.accessor(handle).ok().map(Accessor::direct)
     }
 

@@ -10,7 +10,7 @@ use std::{thread::JoinHandle, time::Instant};
 
 use bevy::{
     app::{AppLabel, ScheduleRunnerPlugin},
-    ecs::message::MessageCursor,
+    ecs::{message::MessageCursor, schedule::SingleThreadedExecutor},
     prelude::*,
 };
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -55,6 +55,12 @@ pub fn build_server_app(host: &mut App, asset_sources: impl FnOnce(&mut App)) ->
     app.add_plugins(SeismonServerPlugin);
     app.finish();
     app.cleanup();
+
+    // The server's systems are almost all exclusive, so running its schedules on several threads
+    // only costs time waking threads that have nothing to do (and takes them from the host).
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
 
     let server = spawn_server(app.world_mut()).id();
 

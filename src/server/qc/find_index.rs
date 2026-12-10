@@ -166,7 +166,10 @@ mod tests {
         let live = std::cell::RefCell::new(vec![true; 6]);
 
         let edicts = || {
-            (0..6u16).filter(|&e| live.borrow()[e as usize]).map(|e| (e, entities[e as usize])).collect()
+            (0..6u16)
+                .filter(|&e| live.borrow()[e as usize])
+                .map(|e| (e, entities[e as usize]))
+                .collect()
         };
         let entity = |e: u16| live.borrow()[e as usize].then(|| entities[e as usize]);
         let read = |_field: u32, entity: Entity| {

@@ -2314,6 +2314,8 @@ pub mod systems {
                 _ => None,
             };
 
+            let mut box_leaves = vis.map(LevelVis::box_leaves_cache);
+
             // Skip world entity
             crate::perf_count!(SERVER_EDICT_SCANS);
             entity_cache.extend(ctx.edicts().range(1..));
@@ -2331,9 +2333,15 @@ pub mod systems {
                         continue;
                     }
 
-                    if let Some(vis) = vis
+                    if let (Some(vis), Some(box_leaves)) = (vis, box_leaves.as_deref_mut())
                         && let Ok(phys) = ctx.phys(entity)
-                        && !vis.box_visible(phys.absmin, phys.absmax, &pvs)
+                        && !vis.box_visible_cached(
+                            box_leaves,
+                            edict as usize,
+                            phys.absmin,
+                            phys.absmax,
+                            &pvs,
+                        )
                     {
                         continue;
                     }
@@ -2354,6 +2362,7 @@ pub mod systems {
                 crate::perf_count!(SERVER_FAST_UPDATES);
                 packet.push(ServerCmd::FastUpdate(update));
             }
+            drop(box_leaves);
             drop(fast_updates_span);
 
             if ctx.exists(client_entity)

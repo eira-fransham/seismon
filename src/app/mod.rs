@@ -143,6 +143,18 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
     let default_plugins =
         default_plugins.disable::<AudioPlugin>().add_group(bevy_seedling::SeedlingPlugins);
 
+    // A threaded listen server runs on a thread of its own, so leave it a core rather than giving
+    // every core to the task pools.
+    let default_plugins = match listen_server {
+        ListenServerKind::MultiThreaded => default_plugins.set(TaskPoolPlugin {
+            task_pool_options: TaskPoolOptions {
+                max_total_threads: bevy::tasks::available_parallelism().saturating_sub(1).max(1),
+                ..default()
+            },
+        }),
+        ListenServerKind::SingleThreaded => default_plugins,
+    };
+
     let games = game_dirs(&base_dir, game.as_deref());
 
     let single_threaded = listen_server == ListenServerKind::SingleThreaded;

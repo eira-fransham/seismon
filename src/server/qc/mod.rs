@@ -185,12 +185,19 @@ impl QcStorageImpl for ServerQcStorage {
         let after = u16::try_from(after).ok()?;
         let fields = world.get_resource::<QcTables>()?.fields.clone();
         let found = world.resource_scope(|world, mut table: Mut<EdictTable>| {
-            table.bypass_change_detection().find_string(field.index, after, value, |index, entity| {
-                match fields.get_by(world, entity, QcHandle { kind: field.kind, index }) {
+            table.bypass_change_detection().find_string(
+                field.index,
+                after,
+                value,
+                |index, entity| match fields.get_by(
+                    world,
+                    entity,
+                    QcHandle { kind: field.kind, index },
+                ) {
                     Ok(QcValue::String(s)) => s.as_bytes().map(Box::from),
                     _ => None,
-                }
-            })
+                },
+            )
         });
         Some(found.map(|(_, entity)| entity))
     }
