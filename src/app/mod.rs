@@ -10,7 +10,7 @@ use bevy::{
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::Tonemapping,
     image::{ImageFilterMode, ImageSamplerDescriptor},
-    log::LogPlugin,
+    log::{Level, LogPlugin},
     post_process::bloom::Bloom,
     prelude::*,
     render::view::ColorGrading,
@@ -124,7 +124,8 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
             ..default()
         })
         .set(LogPlugin {
-            filter: "wgpu=error,naga=warn,cranelift_jit=warn,symphonia_format_riff=warn".into(),
+            level: Level::WARN,
+            filter: "wgpu=error,bevy_asset=off".into(),
             ..Default::default()
         })
         .set(ImagePlugin::default().with_default_sampler(ImageSamplerDescriptor {

@@ -670,7 +670,9 @@ fn save_vm_global(
         VmType::Scalar(_) => return Ok(None),
     };
 
-    let value = vm.global(def.offset).map_err(|e| e.to_string())?;
+    // Read with the def's type, since a global assigned from an immediate whose def was stripped
+    // holds an untyped word (e.g. QBJ3's `keyType = "Key"`).
+    let value = vm.global_as(def.offset, scalar).map_err(|e| e.to_string())?;
     Ok(Some(match (scalar, value) {
         (VmScalarType::Float, qcvm::Value::Float(f)) => SavedValue::Float(f),
         (VmScalarType::Float, qcvm::Value::Void) => SavedValue::Float(0.),
