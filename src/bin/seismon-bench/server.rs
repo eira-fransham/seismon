@@ -30,6 +30,10 @@ pub struct ServerArgs {
     #[arg(long, default_value_t = 2000)]
     pub ticks: usize,
 
+    /// Give up if the level hasn't loaded after this many seconds.
+    #[arg(long, default_value_t = 120.)]
+    pub load_timeout: f64,
+
     /// Where the server runs.
     #[arg(long, value_enum, default_value_t)]
     pub mode: ServerMode,
@@ -45,7 +49,7 @@ pub struct ServerArgs {
 pub const SNAPSHOT_MAGIC: &[u8; 4] = b"SBSN";
 
 pub fn run(args: ServerArgs) -> Result<Report, String> {
-    let ServerArgs { common, ticks, mode, dump_snapshots } = args;
+    let ServerArgs { common, ticks, load_timeout, mode, dump_snapshots } = args;
     let tick = common.tick();
     let game_dirs = common.game_dirs()?;
 
@@ -66,10 +70,8 @@ pub fn run(args: ServerArgs) -> Result<Report, String> {
     }
 
     let load_start = Instant::now();
-    let signon = server.load_map_and_sign_on(
-        &common.map,
-        std::time::Duration::from_secs_f64(common.load_timeout),
-    )?;
+    let signon = server
+        .load_map_and_sign_on(&common.map, std::time::Duration::from_secs_f64(load_timeout))?;
     info!(
         "Loaded {} in {:.2}s ({} sign-on messages)",
         common.map,

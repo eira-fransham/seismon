@@ -112,10 +112,6 @@ pub struct CommonArgs {
     #[arg(long, default_value_t = 0)]
     seed: u64,
 
-    /// Give up if the level hasn't loaded after this many seconds (server bench).
-    #[arg(long, default_value_t = 120.)]
-    load_timeout: f64,
-
     /// Also record the frequent spans (each QuakeC call, think, trace and trigger touch), with
     /// the `trace` feature. These have a noticeable cost.
     #[arg(long)]

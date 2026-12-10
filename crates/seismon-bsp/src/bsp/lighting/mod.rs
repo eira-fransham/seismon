@@ -28,8 +28,11 @@ const IRRADIANCE_VOLUME_WORKGROUP_SIZE: u32 = 4;
 const LIGHTMAP_WORKGROUP_SIZE: u32 = 8;
 
 /// The format used for the out channel in lighting animation. I've found that [`TextureFormat::Rgba8UnormSrgb`] and the like show noticeable banding on slower animations.
+///
+/// Half floats don't band, and are half the size of `Rgba32Float`, which matters as every lit
+/// fragment samples this.
 pub(crate) const ANIMATED_LIGHTING_OUTPUT_TEXTURE_FORMAT: TextureFormat =
-    TextureFormat::Rgba32Float;
+    TextureFormat::Rgba16Float;
 pub(crate) fn new_animated_lighting_output_image(
     extent: Extent3d,
     dimension: TextureDimension,
@@ -37,8 +40,8 @@ pub(crate) fn new_animated_lighting_output_image(
     let mut image = Image::new_fill(
         extent,
         dimension,
-        // Bright color -- easy to spot errors
-        [0.0_f32, 1., 0., 1.].map(|f| f.to_ne_bytes()).as_flattened(),
+        // Bright color -- easy to spot errors. These are 0 and 1 as half floats.
+        [0_u16, 0x3C00, 0, 0x3C00].map(|f| f.to_ne_bytes()).as_flattened(),
         ANIMATED_LIGHTING_OUTPUT_TEXTURE_FORMAT,
         RenderAssetUsages::RENDER_WORLD,
     );
@@ -136,6 +139,8 @@ impl BspLightingPlugin {
         animators: Res<LightingAnimators>,
         render_queue: Res<RenderQueue>,
         globals: Res<GlobalsBuffer>,
+        pipeline_cache: Res<PipelineCache>,
+        time: Res<Time>,
     ) {
         bind_groups.globals = Some(render_device.create_bind_group(
             None,
@@ -143,7 +148,31 @@ impl BspLightingPlugin {
             &[BindGroupEntry { binding: 0, resource: globals.buffer.into_binding() }],
         ));
 
-        if !animated_lighting_assets.is_changed() && !animators.is_changed() {
+        // The output only changes when a style's value does (Quake's styles step at 10 Hz), so
+        // only composite then. Values are sampled with the time that the shader uses.
+        // Same as `bevy_render::globals::prepare_globals_buffer`.
+        let time = time.elapsed_secs_wrapped();
+        let mut samples = [Vec3::ONE; MAX_ANIMATORS];
+        for (style, animator) in &animators.values {
+            samples[style.0 as usize] = animator.sample(time);
+        }
+        let changed = samples != bind_groups.last_samples;
+        bind_groups.last_samples = samples;
+
+        let rebuild = animated_lighting_assets.is_changed() || animators.is_changed();
+        // Until the pipelines have compiled, nothing is composited.
+        let ready = pipeline_cache.get_compute_pipeline(pipeline.lightmap_pipeline).is_some()
+            && pipeline_cache.get_compute_pipeline(pipeline.irradiance_volume_pipeline).is_some();
+        bind_groups.pending |= rebuild || changed;
+        // Also composite the frame after a change, in case the CPU's sample of the time rounds
+        // differently to the GPU's around a step.
+        bind_groups.dispatch = ready && (bind_groups.pending || bind_groups.changed_last_frame);
+        bind_groups.changed_last_frame = changed;
+        if bind_groups.dispatch {
+            bind_groups.pending = false;
+        }
+
+        if !rebuild {
             return;
         }
         bind_groups.values.clear();
@@ -199,10 +228,32 @@ impl BspLightingPlugin {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct AnimatedLightingBindGroups {
     pub values: HashMap<AssetId<AnimatedLighting>, BindGroup>,
     pub globals: Option<BindGroup>,
+    /// Whether to composite this frame.
+    dispatch: bool,
+    /// Whether something changed that hasn't been composited yet (e.g. while the pipelines were
+    /// compiling).
+    pending: bool,
+    /// Whether a style's value changed last frame.
+    changed_last_frame: bool,
+    /// The value of each style when last sampled.
+    last_samples: [Vec3; MAX_ANIMATORS],
+}
+
+impl Default for AnimatedLightingBindGroups {
+    fn default() -> Self {
+        Self {
+            values: default(),
+            globals: None,
+            dispatch: false,
+            pending: true,
+            changed_last_frame: false,
+            last_samples: [Vec3::ONE; MAX_ANIMATORS],
+        }
+    }
 }
 
 #[derive(Resource, ExtractResource, Clone)]
@@ -327,6 +378,9 @@ impl FromWorld for AnimatedLightingPipeline {
 /// Composites animated lighting for all [`AnimatedLighting`] assets. Runs before the camera driver.
 pub fn composite_animated_lighting(world: &World, mut render_context: RenderContext) {
     let bind_groups = world.resource::<AnimatedLightingBindGroups>();
+    if !bind_groups.dispatch {
+        return;
+    }
     let Some(globals_bind_group) = &bind_groups.globals else { return };
     let pipeline_cache = world.resource::<PipelineCache>();
     let pipeline = world.resource::<AnimatedLightingPipeline>();
@@ -347,7 +401,6 @@ pub fn composite_animated_lighting(world: &World, mut render_context: RenderCont
         let Some(animated_lighting) = animated_lighting_assets.get(*id) else { continue };
         let Some(output_image) = gpu_images.get(&animated_lighting.output) else { continue };
 
-        // TODO if there is only unanimated styles, and it's already run once, we don't need to run it again!
         match animated_lighting.ty {
             AnimatedLightingType::Lightmap => {
                 let Some(pipeline) =
