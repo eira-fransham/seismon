@@ -58,12 +58,12 @@ use seismon_qstr::QString;
 use serde::{Deserialize, Serialize, de::DeserializeSeed as _};
 use snafu::Snafu;
 
-use crate::{
-    common::console::ConsolePrint,
-    common::net::{NETQUAKE, NetProtocol, NetProtocols, ServerCmdDecoder, ServerMessageBuf},
-    common::qc::ext::buffers::QcStringBuffers,
-    common::save::{InvalidSaveName, SAVE_EXTENSION, save_path},
-    common::script::{ScriptFn, ScriptSchema},
+use seismon_core::{
+    console::ConsolePrint,
+    net::{NETQUAKE, NetProtocol, NetProtocols, ServerCmdDecoder, ServerMessageBuf},
+    qc::ext::buffers::QcStringBuffers,
+    save::{InvalidSaveName, SAVE_EXTENSION, save_path},
+    script::{ScriptFn, ScriptSchema},
 };
 
 use super::{

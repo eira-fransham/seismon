@@ -2,7 +2,7 @@
 //!
 //! Builtins are registered by name in the [`SsqcBuiltins`] namespace, along with the
 //! [`core_builtins`] shared with CSQC. Arguments and return values are converted by
-//! `bevy_qcvm_scripting` (see [`crate::common::qc::stub`]): floats are `f32`, vectors are
+//! `bevy_qcvm_scripting` (see [`seismon_core::qc::stub`]): floats are `f32`, vectors are
 //! `[f32; 3]`, entities are `Entity`s, strings are `QcString` and field references are `QcField`.
 
 use std::io::Write as _;
@@ -18,17 +18,17 @@ use num::FromPrimitive as _;
 use seismon_qstr::QString;
 
 use crate::{
-    common::net::{EntityState, NetProtocol, ServerCmd, ServerMessageBuf},
-    common::qc::{
+    MsgDest, ServerCtx,
+    error::ServerError,
+    world::{EntityFlags, hull::quake_contents, phys::CollideKind},
+};
+use seismon_core::{
+    net::{EntityState, NetProtocol, ServerCmd, ServerMessageBuf},
+    qc::{
         SsqcBuiltins,
         core_builtins::{core_builtins, local_cmd},
         extension::SeismonExtension,
         stub::{Ent, Fld, S, Vec3Arg, string, var_string},
-    },
-    server::{
-        MsgDest, ServerCtx,
-        error::ServerError,
-        world::{EntityFlags, hull::quake_contents, phys::CollideKind},
     },
 };
 
@@ -302,7 +302,7 @@ fn precache_model(call: &mut QcCall<'_>, s: S) -> Result<S, anyhow::Error> {
             ctx.level_mut().model_precache.precache(s.clone())?;
         }
         if let Some(index) = ctx.level().model_id(s.clone()) {
-            crate::server::load_brush_model(ctx.world, index);
+            crate::load_brush_model(ctx.world, index);
         }
         Ok(())
     })?;
@@ -594,10 +594,8 @@ mod tests {
             .into_iter()
             .map(|(name, _)| name.into_owned())
             .collect::<Vec<_>>();
-        for builtin in crate::common::qc::ext::ext_builtin_names()
-            .iter()
-            .map(String::as_str)
-            .chain(["addstat"])
+        for builtin in
+            seismon_core::qc::ext::ext_builtin_names().iter().map(String::as_str).chain(["addstat"])
         {
             assert!(
                 names.iter().any(|name| name == builtin),

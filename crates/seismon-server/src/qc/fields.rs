@@ -5,7 +5,7 @@
 //! subsystem, and fields defined by the `progs.dat` itself are in [`QcExtraFields`].
 //!
 //! [`QcFieldTable`] maps field names (as QuakeC uses them) to accessors, which is how QuakeC reads
-//! and writes fields (through [`VmStorage`](crate::common::qc::VmStorage)), and how the fields are listed
+//! and writes fields (through [`VmStorage`](seismon_core::qc::VmStorage)), and how the fields are listed
 //! for debugging.
 
 use std::sync::Arc;
@@ -19,16 +19,13 @@ use hashbrown::HashMap;
 use qcvm_defs_quake1::FieldAddr;
 use snafu::Snafu;
 
-use crate::{
-    common::qc::QcHandle,
-    common::script::ScriptVar,
-    server::qc::{edict::Edict, is_storable},
-};
+use crate::qc::{edict::Edict, is_storable};
+use seismon_core::{qc::QcHandle, script::ScriptVar};
 
 /// The first field offset after the fields defined by `progdefs.h`.
 pub const PROGDEFS_FIELD_COUNT: u16 = 105;
 
-pub use crate::common::qc::QcValue;
+pub use seismon_core::qc::QcValue;
 
 #[derive(Debug, Snafu)]
 pub enum FieldError {
@@ -88,13 +85,13 @@ macro_rules! qc_components {
     (@type V) => { Vec3 };
     (@type S) => { QcString };
     (@type E) => { Entity };
-    (@type Fn) => { $crate::common::script::ScriptFn };
+    (@type Fn) => { ::seismon_core::script::ScriptFn };
 
     (@zero F, $world:ident) => { 0. };
     (@zero V, $world:ident) => { Vec3::ZERO };
     (@zero S, $world:ident) => { QcString::NULL };
     (@zero E, $world:ident) => { $world };
-    (@zero Fn, $world:ident) => { $crate::common::script::ScriptFn::NULL };
+    (@zero Fn, $world:ident) => { ::seismon_core::script::ScriptFn::NULL };
 
     (@accessor $out:ident, $component:ident, $field:ident, F, $name:literal) => {
         $out.push(($name, Accessor {
@@ -300,7 +297,7 @@ pub struct QcExtraFields(pub Vec<QcValue>);
 
 /// The entity's baseline, as last sent to clients.
 #[derive(Component, Debug, Clone, Default)]
-pub struct Baseline(pub crate::common::net::EntityState);
+pub struct Baseline(pub seismon_core::net::EntityState);
 
 /// The area node that the entity is linked into, if any.
 #[derive(Component, Debug, Clone, Default)]
@@ -366,7 +363,7 @@ pub struct QcFieldTable {
 
 impl QcFieldTable {
     /// Builds the table for the fields defined by the level's script (see
-    /// [`ScriptSchema::fields`](crate::common::script::ScriptSchema::fields)).
+    /// [`ScriptSchema::fields`](seismon_core::script::ScriptSchema::fields)).
     pub fn new(field_defs: &[ScriptVar], world: Entity) -> Self {
         let mut by_name = HashMap::new();
         let mut accesses = Vec::new();

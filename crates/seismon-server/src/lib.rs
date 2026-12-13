@@ -1,3 +1,5 @@
+//! The Seismon server: levels, QuakeC (SSQC), physics, networking with clients, and saving.
+
 mod ai;
 pub mod app;
 pub mod clock;
@@ -26,29 +28,29 @@ use bevy_mod_commands::{
 use bevy_qcvm_scripting::{QcOwnedBy, QcProgs, QcString};
 
 use crate::{
-    common::console::{ConsolePrint, SeismonConsoleCorePlugin, register_core_commands},
-    common::math::angle_vectors,
-    common::net::{
+    error::ServerError,
+    qc::{
+        edict::{Edict, EdictTable},
+        fields::{
+            EntAi, EntCallbacks, EntInfo, EntPhysics, EntPlayer, EntRender, QcTables, QcValue,
+            qc_entity_bundle,
+        },
+        globals::QcGlobals,
+    },
+    world::{
+        LevelCollision, LevelVis,
+        hull::BspLeafContents,
+        phys::{CollideKind, Trace},
+    },
+};
+use seismon_core::{
+    console::{ConsolePrint, SeismonConsoleCorePlugin, register_core_commands},
+    math::angle_vectors,
+    net::{
         ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, MessageKind, NetProtocol,
         NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage, ServerMessageBuf, ServerPayload,
     },
-    common::script::ScriptFn,
-    server::{
-        error::ServerError,
-        qc::{
-            edict::{Edict, EdictTable},
-            fields::{
-                EntAi, EntCallbacks, EntInfo, EntPhysics, EntPlayer, EntRender, QcTables, QcValue,
-                qc_entity_bundle,
-            },
-            globals::QcGlobals,
-        },
-        world::{
-            LevelCollision, LevelVis,
-            hull::BspLeafContents,
-            phys::{CollideKind, Trace},
-        },
-    },
+    script::ScriptFn,
 };
 use seismon_physics::player::{MoveCmd, PlayerVars};
 
@@ -59,15 +61,15 @@ use arrayvec::ArrayVec;
 use bevy::prelude::*;
 use seismon_bsp::bsp::Bsp;
 
-use crate::common::shared_asset::{Shared, SharedAssetPlugin};
 use hashbrown::HashMap;
+use seismon_core::shared_asset::{Shared, SharedAssetPlugin};
 use seismon_core::utils::duration_to_f32;
 use seismon_net::QAngles;
 use seismon_qstr::QString;
 use serde::{Deserialize, de::DeserializeOwned};
 use snafu::{Backtrace, Report};
 
-use crate::common::net::{ClientStat, SignOnStage};
+use seismon_core::net::{ClientStat, SignOnStage};
 
 /// The destination of a message in the `Write*` family of QuakeC fns
 #[derive(Default, Copy, Clone, PartialEq, Eq)]
@@ -118,7 +120,7 @@ pub struct SeismonServerPlugin;
 pub struct Server;
 
 /// Filters QuakeC engine extensions to the server: the server's VM and its console (see
-/// [`SeismonExtensionPlugin::filter`](crate::common::qc::extension::SeismonExtensionPlugin::filter)).
+/// [`SeismonExtensionPlugin::filter`](seismon_core::qc::extension::SeismonExtensionPlugin::filter)).
 pub type ServerSide = With<Server>;
 
 /// Notifications from a server to whoever is hosting it (e.g. the local client of a listen server).
@@ -142,11 +144,11 @@ pub enum ServerEvent {
     /// The names of the server's commands, cvars and aliases, in reply to
     /// [`HostRequest::ListCommands`].
     CommandList { server: Entity, names: Vec<CName> },
-    /// The server set one of its host's cvars (see [`LocalClientReplicatedCvars`](crate::common::console::LocalClientReplicatedCvars)).
+    /// The server set one of its host's cvars (see [`LocalClientReplicatedCvars`](seismon_core::console::LocalClientReplicatedCvars)).
     SetLocalClientCvar { server: Entity, name: CName, value: CvarValue },
     /// The current values of the server's cvars, after a
     /// [`LocalClientRequest::SubscribeServerCvars`]: all of them at first, and then the ones that
-    /// have changed (see [`LocalServerReplicatedCvars`](crate::common::console::LocalServerReplicatedCvars)).
+    /// have changed (see [`LocalServerReplicatedCvars`](seismon_core::console::LocalServerReplicatedCvars)).
     ReplicateLocalServerCvars { server: Entity, cvars: Vec<(CName, CvarValue)> },
 }
 
@@ -1160,7 +1162,7 @@ impl<'w> ServerCtx<'w> {
             self.level().model_id(weapon_name).map(|m| m as _)
         };
 
-        use crate::common::net::{DEFAULT_ALPHA, ItemFlags, PlayerData};
+        use seismon_core::net::{DEFAULT_ALPHA, ItemFlags, PlayerData};
 
         packet.push(ServerCmd::PlayerData(PlayerData {
             on_ground,
@@ -1508,15 +1510,15 @@ pub mod systems {
     use bevy_qcvm_scripting::{QcEntity, QcWorldspawn};
 
     use crate::{
-        common::net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
-        common::script::{self, ScriptSchema},
-        server::{
-            qc::{
-                fields::QcFieldTable,
-                globals::{QcGlobalTable, init_globals},
-            },
-            world::{EntitySolid, MoveKind, hull::BrushModel, model::Model},
+        qc::{
+            fields::QcFieldTable,
+            globals::{QcGlobalTable, init_globals},
         },
+        world::{EntitySolid, MoveKind, hull::BrushModel, model::Model},
+    };
+    use seismon_core::{
+        net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
+        script::{self, ScriptSchema},
     };
 
     use super::*;

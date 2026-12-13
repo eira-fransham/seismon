@@ -14,22 +14,22 @@ use hashbrown::HashMap;
 use seismon_core::utils::{duration_from_f32, duration_to_f32};
 
 use crate::{
-    common::math::{AngleVectors, angle_vectors},
-    common::net::ServerCmd,
-    server::{
-        EntCallbacks, EntPhysics, ServerCtx, ServerVars, calc_roll,
-        error::ServerError,
-        no_such_entity,
-        qc::{
-            self,
-            fields::{QcTables, QcValue},
-        },
-        world::{
-            self, EntityFlags, EntitySolid, MoveKind,
-            hull::{BspLeafContents, is_liquid, quake_contents},
-            phys::{CollisionResult, Trace},
-        },
+    EntCallbacks, EntPhysics, ServerCtx, ServerVars, calc_roll,
+    error::ServerError,
+    no_such_entity,
+    qc::{
+        self,
+        fields::{QcTables, QcValue},
     },
+    world::{
+        self, EntityFlags, EntitySolid, MoveKind,
+        hull::{BspLeafContents, is_liquid, quake_contents},
+        phys::{CollisionResult, Trace},
+    },
+};
+use seismon_core::{
+    math::{AngleVectors, angle_vectors},
+    net::ServerCmd,
 };
 use seismon_physics::player::{
     self, MoveCmd, PlayerCtx, PlayerVars, accelerate, clip_velocity, water_move,

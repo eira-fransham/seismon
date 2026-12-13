@@ -1,12 +1,10 @@
 //! Engine-level views of entity fields.
 
 use crate::{
-    common::net::{ButtonFlags, DEFAULT_ALPHA, EntityEffects, EntityState},
-    server::{
-        limit_vec3,
-        qc::fields::{EntPhysics, EntPlayer, EntRender},
-    },
+    limit_vec3,
+    qc::fields::{EntPhysics, EntPlayer, EntRender},
 };
+use seismon_core::net::{ButtonFlags, DEFAULT_ALPHA, EntityEffects, EntityState};
 use seismon_physics::phys::MoveKind;
 
 use bevy::{prelude::*, shape::Aabb3d};

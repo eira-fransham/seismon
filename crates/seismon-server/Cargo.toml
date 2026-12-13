@@ -1,0 +1,46 @@
+[package]
+name = "seismon-server"
+version.workspace = true
+edition = "2024"
+authors = [
+    "Eira Fransham <eira.fransham@gmail.com>",
+    "Cormac O'Brien <cormac@c-obrien.org>",
+]
+description = "The Seismon engine's server: levels, QuakeC, physics and networking"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+seismon-bsp.workspace = true
+seismon-core.workspace = true
+seismon-net.workspace = true
+seismon-physics.workspace = true
+seismon-qstr.workspace = true
+bevy_mod_commands.workspace = true
+
+anyhow.workspace = true
+arrayvec.workspace = true
+bevy.workspace = true
+bevy_qcvm_scripting.workspace = true
+bitvec.workspace = true
+byteorder.workspace = true
+clap.workspace = true
+crossbeam-channel.workspace = true
+futures.workspace = true
+hashbrown.workspace = true
+hi_sparse_bitset.workspace = true
+moonshine-save.workspace = true
+num.workspace = true
+qcvm-defs-quake1.workspace = true
+rand.workspace = true
+ron.workspace = true
+serde.workspace = true
+snafu.workspace = true
+
+tracy-client = { workspace = true, optional = true }
+
+[features]
+# See the root crate's features.
+trace = ["seismon-core/trace", "seismon-physics/trace"]
+trace-tracy = ["trace", "dep:tracy-client"]
+perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters"]

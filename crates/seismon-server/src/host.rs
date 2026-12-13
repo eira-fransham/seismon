@@ -2,7 +2,7 @@
 //! let the host know when they have been dealt with.
 //!
 //! These are messages in the server's world, so a host in the same world writes and reads them
-//! directly, and a host in another world forwards them (see [`crate::listen`]).
+//! directly, and a host in another world forwards them (see `seismon::listen`).
 
 use std::collections::HashMap;
 
@@ -12,7 +12,7 @@ use bevy_mod_commands::{
 };
 
 use super::{PendingLevel, Server, ServerEvent, Session, end_session, server_registry};
-use crate::common::console::{LocalClientReplicatedCvars, changed_cvars};
+use seismon_core::console::{LocalClientReplicatedCvars, changed_cvars};
 
 /// A request to a server from a local client.
 #[derive(Message, Debug, Clone)]
@@ -258,7 +258,7 @@ mod tests {
     use clap::Parser;
 
     use super::*;
-    use crate::common::console::SeismonConsoleCorePlugin;
+    use seismon_core::console::SeismonConsoleCorePlugin;
 
     #[derive(Parser)]
     #[command(name = "count")]

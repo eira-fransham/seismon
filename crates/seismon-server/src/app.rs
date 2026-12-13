@@ -2,7 +2,7 @@
 //!
 //! [`build_server_app`] builds the sub-app, with its own [`AssetServer`] over the same asset
 //! sources as its host. Maps are loaded once, by the host, and shared with the server (see
-//! [`crate::common::shared_asset`]). The sub-app is then either updated by the host after each of
+//! [`seismon_core::shared_asset`]). The sub-app is then either updated by the host after each of
 //! its own updates ([`insert_server_app`]), or run on a thread of its own ([`spawn_server_thread`]).
 //! Either way, [`HostLink`] and [`ServerLink`] pass messages between the two worlds.
 
@@ -19,9 +19,9 @@ use seismon_bsp::bsp::Bsp;
 use super::{
     LocalClientRequest, SeismonServerPlugin, ServerEvent, clock::ServerClock, spawn_server,
 };
-use crate::{
-    common::net::{ClientMessage, ServerMessage},
-    common::shared_asset::{SharedAssetCache, add_shared_loader, add_shared_source},
+use seismon_core::{
+    net::{ClientMessage, ServerMessage},
+    shared_asset::{SharedAssetCache, add_shared_loader, add_shared_source},
 };
 
 /// The label of a server [`SubApp`] (see [`build_server_app`]).

@@ -9,7 +9,7 @@ pub use seismon_physics::{hull, model, phys};
 
 use bevy::prelude::*;
 
-use crate::server::{
+use crate::{
     error::ServerError,
     qc::{
         edict::{Edict, EdictTable},

@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use crate::server::{
+use crate::{
     ServerCtx,
     error::ServerError,
     world::{EntityFlags, Trace, hull::BspLeafContents, phys::CollideKind},

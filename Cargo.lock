@@ -7932,6 +7932,7 @@ dependencies = [
  "seismon-net-nq",
  "seismon-physics",
  "seismon-qstr",
+ "seismon-server",
  "serde",
  "serde_json",
  "sha1",
@@ -8095,6 +8096,37 @@ dependencies = [
  "byteorder",
  "futures",
  "futures-byteorder",
+]
+
+[[package]]
+name = "seismon-server"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "bevy_qcvm_scripting",
+ "bitvec",
+ "byteorder",
+ "clap",
+ "crossbeam-channel",
+ "futures",
+ "hashbrown 0.15.5",
+ "hi_sparse_bitset",
+ "moonshine-save",
+ "num",
+ "qcvm-defs-quake1",
+ "rand 0.9.5",
+ "ron",
+ "seismon-bsp",
+ "seismon-core",
+ "seismon-net",
+ "seismon-physics",
+ "seismon-qstr",
+ "serde",
+ "snafu",
+ "tracy-client",
 ]
 
 [[package]]

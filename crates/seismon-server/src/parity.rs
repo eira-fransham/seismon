@@ -113,7 +113,7 @@ pub fn map_path(world: &World) -> Option<&str> {
 }
 
 /// The network protocol of the current level, if there is one.
-pub fn protocol(world: &World) -> Option<&'static dyn crate::common::net::NetProtocol> {
+pub fn protocol(world: &World) -> Option<&'static dyn seismon_core::net::NetProtocol> {
     Some(world.get_resource::<LevelState>()?.protocol())
 }
 

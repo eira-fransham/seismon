@@ -4,12 +4,10 @@ use bevy_mod_commands::ConsoleError;
 use snafu::{Backtrace, prelude::*};
 
 use crate::{
-    common::net::NetError,
-    server::{
-        precache::PrecacheError,
-        world::{EntityError, hull::HullError},
-    },
+    precache::PrecacheError,
+    world::{EntityError, hull::HullError},
 };
+use seismon_core::net::NetError;
 
 pub type Result<T, E = ServerError> = std::result::Result<T, E>;
 

@@ -6,17 +6,14 @@ use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use snafu::Report;
 
 use crate::{
-    common::parse,
-    common::script::ScriptSchema,
-    server::{
-        ServerCtx,
-        error::ServerError,
-        qc::{
-            self,
-            fields::{QcTables, QcValue},
-        },
+    ServerCtx,
+    error::ServerError,
+    qc::{
+        self,
+        fields::{QcTables, QcValue},
     },
 };
+use seismon_core::{parse, script::ScriptSchema};
 
 /// Not spawned on skill 0.
 pub const SPAWNFLAG_NOT_EASY: i32 = 256;
