@@ -46,19 +46,19 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0-pre-1"
+version = "0.5.0-pre-2"
 # Needs to be licensed under GPL to be compatible with Quake 1's license (since it was used
 # as reference for many functions in the server).
 license = "GPL-2.0"
 repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
-seismon-client = { version = "0.5.0-pre-1", path = "crates/seismon-client" }
-seismon-core = { version = "0.5.0-pre-1", path = "crates/seismon-core" }
-seismon-physics = { version = "0.5.0-pre-1", path = "crates/seismon-physics" }
-seismon-qc = { version = "0.5.0-pre-1", path = "crates/seismon-qc" }
-seismon-server = { version = "0.5.0-pre-1", path = "crates/seismon-server" }
-seismon-qstr = { version = "0.5.0-pre-1", path = "crates/seismon-qstr" }
+seismon-client = { version = "0.5.0-pre-2", path = "crates/seismon-client" }
+seismon-core = { version = "0.5.0-pre-2", path = "crates/seismon-core" }
+seismon-physics = { version = "0.5.0-pre-2", path = "crates/seismon-physics" }
+seismon-qc = { version = "0.5.0-pre-2", path = "crates/seismon-qc" }
+seismon-server = { version = "0.5.0-pre-2", path = "crates/seismon-server" }
+seismon-qstr = { version = "0.5.0-pre-2", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
 bevy_mod_mdl = { version = "0.1.0", path = "crates/bevy_mod_mdl" }
@@ -209,7 +209,14 @@ tracing-disabled = ["dep:tracing", "tracing/max_level_off"]
 #
 # Seismon's own spans (`perf_span!`) and Bevy's per-system spans. Not for measuring frame times,
 # as the spans have a cost.
-trace = ["bevy/trace", "seismon-core/trace", "seismon-physics/trace", "seismon-qc/trace", "seismon-server/trace", "seismon-client/trace"]
+trace = [
+    "bevy/trace",
+    "seismon-core/trace",
+    "seismon-physics/trace",
+    "seismon-qc/trace",
+    "seismon-server/trace",
+    "seismon-client/trace",
+]
 # Streams spans to a Tracy profiler (0.15) or `tracy-capture`.
 trace-tracy = ["trace", "bevy/trace_tracy", "seismon-server/trace-tracy"]
 # Also records every allocation in Tracy. Slow.
@@ -217,7 +224,13 @@ trace-tracy-memory = ["trace-tracy", "bevy/trace_tracy_memory"]
 # Writes spans to a `trace-*.json` file, for `chrome://tracing` or Perfetto.
 trace-chrome = ["trace", "bevy/trace_chrome"]
 # Counts events such as QuakeC calls and entity updates, as `seismon/...` diagnostics.
-perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters", "seismon-qc/perf-counters", "seismon-server/perf-counters", "seismon-client/perf-counters"]
+perf-counters = [
+    "seismon-core/perf-counters",
+    "seismon-physics/perf-counters",
+    "seismon-qc/perf-counters",
+    "seismon-server/perf-counters",
+    "seismon-client/perf-counters",
+]
 
 [profile.release]
 strip = "symbols"
