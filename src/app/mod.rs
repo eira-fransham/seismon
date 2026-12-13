@@ -28,7 +28,8 @@ use crate::{
     client::{
         SeismonClientPlugin, SeismonGameSettings, default_overlay_camera, default_world_camera,
     },
-    common::{Template, console::StuffCmds},
+    common::Template,
+    common::console::StuffCmds,
     listen::{ListenServerMode, SeismonListenServerPlugin},
 };
 

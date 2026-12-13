@@ -8,4 +8,4 @@ repository.workspace = true
 
 [dependencies]
 bevy.workspace = true
-seismon-utils.workspace = true
+seismon-qstr.workspace = true

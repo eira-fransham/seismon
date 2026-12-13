@@ -20,7 +20,7 @@ use seismon::{
     common::net::{ButtonFlags, ClientCmd},
     headless::{scripted_move, spin_move},
 };
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 /// The player's input during a run.
 #[derive(Debug, Clone)]

@@ -1,6 +1,7 @@
 #[cfg(feature = "client")]
 pub mod lighting;
 pub mod loader;
+pub mod vis;
 
 use brush::{BrushPlane, ConvexHull};
 use config::{EmbeddedTextureLoadView, TextureLoadView};

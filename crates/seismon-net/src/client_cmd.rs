@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
+use crate::QAngles;
 use beef::Cow;
-use seismon_utils::QAngles;
 
 use super::*;
 

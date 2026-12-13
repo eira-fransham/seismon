@@ -1,3 +1,4 @@
+use crate::model::ModelFlags;
 use bevy_app::{Plugin, PostUpdate, Update};
 use bevy_asset::{Asset, AssetApp, AssetId, AssetLoader, Assets, Handle, RenderAssetUsages};
 use bevy_ecs::{
@@ -35,7 +36,6 @@ use bevy_render::{
 use bevy_tasks::ConditionalSendFuture;
 use bevy_transform::components::Transform;
 use bevy_world_serialization::WorldAsset;
-use seismon_utils::model::ModelFlags;
 use serde::{Deserialize, Serialize};
 use snafu::{OptionExt as _, Snafu};
 use std::{collections::HashSet, io};
@@ -53,6 +53,7 @@ use crate::{
 };
 
 pub mod anim;
+pub mod model;
 pub mod read;
 pub mod vat;
 

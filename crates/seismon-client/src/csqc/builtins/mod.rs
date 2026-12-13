@@ -1,0 +1,26 @@
+//! The CSQC builtins that depend on running on the client (and aren't shared with the server, as
+//! [`core_builtins`](seismon_qc::core_builtins) and
+//! the [shared extensions](seismon_qc::ext::SeismonExtensionsPlugins) are).
+
+use bevy_qcvm_scripting::NamespaceBuilder;
+
+pub mod client;
+pub mod draw;
+pub mod effects;
+pub mod hostcache;
+pub mod light;
+pub mod physics;
+pub mod scene;
+pub mod sound;
+
+/// Registers the client-only CSQC builtins.
+pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
+    client::register(ns);
+    draw::register(ns);
+    effects::register(ns);
+    hostcache::register(ns);
+    light::register(ns);
+    physics::register(ns);
+    scene::register(ns);
+    sound::register(ns);
+}

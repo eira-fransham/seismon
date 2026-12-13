@@ -7,7 +7,9 @@
 use bevy_ecs::prelude::Message;
 use bevy_math::Vec3;
 use num_derive::FromPrimitive;
-use seismon_utils::{QAngles, QString};
+use seismon_qstr::QString;
+
+use crate::QAngles;
 
 use super::*;
 

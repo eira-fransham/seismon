@@ -15,7 +15,7 @@ const MAX_CONNECT_PACKET: usize = 8192;
 use byteorder::{LittleEndian, NetworkEndian, ReadBytesExt, WriteBytesExt};
 use num::FromPrimitive;
 use num_derive::FromPrimitive;
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 pub const CONNECT_PROTOCOL_VERSION: u8 = 3;
 const CONNECT_CONTROL: i32 = 1 << 31;
@@ -560,13 +560,13 @@ impl ConnectListener {
 
         let request = match request_code {
             RequestCode::Connect => {
-                let game_name = seismon_utils::read_cstring(&mut reader)?.into_string();
+                let game_name = seismon_qstr::read_cstring(&mut reader)?.into_string();
                 let proto_ver = reader.read_u8()?;
                 Request::Connect(RequestConnect { game_name, proto_ver })
             }
 
             RequestCode::ServerInfo => {
-                let game_name = seismon_utils::read_cstring(&mut reader)?.into_string();
+                let game_name = seismon_qstr::read_cstring(&mut reader)?.into_string();
                 Request::ServerInfo(RequestServerInfo { game_name })
             }
 
@@ -576,7 +576,7 @@ impl ConnectListener {
             }
 
             RequestCode::RuleInfo => {
-                let prev_cvar = seismon_utils::read_cstring(&mut reader)?.into_string();
+                let prev_cvar = seismon_qstr::read_cstring(&mut reader)?.into_string();
                 Request::RuleInfo(RequestRuleInfo { prev_cvar })
             }
         };
@@ -675,14 +675,14 @@ impl ConnectSocket {
             }
 
             ResponseCode::Reject => {
-                let message = seismon_utils::read_cstring(&mut reader)?;
+                let message = seismon_qstr::read_cstring(&mut reader)?;
                 Response::Reject(ResponseReject { message })
             }
 
             ResponseCode::ServerInfo => {
-                let address = seismon_utils::read_cstring(&mut reader)?.into_string();
-                let hostname = seismon_utils::read_cstring(&mut reader)?.into_string();
-                let levelname = seismon_utils::read_cstring(&mut reader)?.into_string();
+                let address = seismon_qstr::read_cstring(&mut reader)?.into_string();
+                let hostname = seismon_qstr::read_cstring(&mut reader)?.into_string();
+                let levelname = seismon_qstr::read_cstring(&mut reader)?.into_string();
                 let client_count = reader.read_u8()?;
                 let client_max = reader.read_u8()?;
                 let protocol_version = reader.read_u8()?;

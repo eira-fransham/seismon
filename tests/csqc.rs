@@ -21,8 +21,8 @@ use seismon::{
     client::csqc::{
         self, Csqc, CsqcMode, call_entry, draw::CsqcDrawList, hooks::CsqcCommands, scene::CsqcScene,
     },
-    common::{
-        qc::{QcStorage, QcValue},
+    qc::{
+        QcStorage, QcValue,
         script::{self, ScriptSchema},
     },
     server::qc::{edict::EdictTable, fields::QcTables},

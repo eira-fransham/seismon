@@ -1,5 +1,7 @@
 //! Client-to-server messages.
 
+use std::time::Duration;
+
 use byteorder::{LittleEndian, ReadBytesExt};
 use num::FromPrimitive;
 use num_derive::FromPrimitive;
@@ -39,7 +41,7 @@ where
             } => {
                 code(out, ClientCmdCode::Move);
                 // Delta time is in ms for this field.
-                write_f32(out, seismon_utils::duration_to_f32(delta_time) * 1000.);
+                write_f32(out, duration_to_f32(delta_time) * 1000.);
                 V::MOVE_ANGLE.write_vector3(out, angles);
                 write_i16(out, sat_i16(fwd_move));
                 write_i16(out, sat_i16(side_move));
@@ -71,8 +73,7 @@ where
             ClientCmdCode::NoOp => ClientCmd::NoOp,
             ClientCmdCode::Disconnect => ClientCmd::Disconnect,
             ClientCmdCode::Move => {
-                let delta_time =
-                    seismon_utils::duration_from_f32(reader.read_f32::<LittleEndian>()? / 1000.);
+                let delta_time = duration_from_f32(reader.read_f32::<LittleEndian>()? / 1000.);
                 let angles = V::MOVE_ANGLE.read_vector3(reader)?;
                 let fwd_move = reader.read_i16::<LittleEndian>()? as i32;
                 let side_move = reader.read_i16::<LittleEndian>()? as i32;
@@ -104,4 +105,14 @@ where
 
         Ok(Some(cmd))
     }
+}
+
+// Copies of the engine's conversions (`seismon_core::utils`), which this crate can't depend on.
+// `from` saturates instead of panicking on negative or NaN input.
+fn duration_to_f32(d: Duration) -> f32 {
+    d.as_micros() as f32 / 1_000_000.0
+}
+
+fn duration_from_f32(f: f32) -> Duration {
+    Duration::from_micros((f * 1_000_000.) as u64)
 }

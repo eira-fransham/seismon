@@ -360,7 +360,7 @@ impl QSocket {
 
 #[cfg(test)]
 mod tests {
-    use seismon_utils::QString;
+    use seismon_qstr::QString;
 
     use super::*;
     use crate::{NqVariant, V15};

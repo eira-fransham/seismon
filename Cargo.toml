@@ -26,13 +26,19 @@ pkg-fmt = "zip"
 
 [workspace]
 members = [
-    "crates/seismon-utils",
+    "crates/seismon-client",
+    "crates/seismon-core",
+    "crates/seismon-physics",
+    "crates/seismon-qc",
+    "crates/seismon-server",
+    "crates/seismon-qstr",
     "crates/seismon-net",
     "crates/seismon-net-nq",
     "crates/lined",
     "crates/bevy_mod_mdl",
     "crates/bevy_mod_pakfile",
     "crates/bevy_mod_spr",
+    "crates/bevy_mod_wad",
     "crates/bevy_mod_commands",
     "crates/bevy_mod_atlas_text",
     "crates/seismon-lq-downloader",
@@ -47,11 +53,17 @@ license = "GPL-2.0"
 repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
-seismon-utils = { version = "0.4.0", path = "crates/seismon-utils" }
+seismon-client = { version = "0.5.0-pre-1", path = "crates/seismon-client" }
+seismon-core = { version = "0.5.0-pre-1", path = "crates/seismon-core" }
+seismon-physics = { version = "0.5.0-pre-1", path = "crates/seismon-physics" }
+seismon-qc = { version = "0.5.0-pre-1", path = "crates/seismon-qc" }
+seismon-server = { version = "0.5.0-pre-1", path = "crates/seismon-server" }
+seismon-qstr = { version = "0.5.0-pre-1", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
 bevy_mod_mdl = { version = "0.1.0", path = "crates/bevy_mod_mdl" }
 bevy_mod_spr = { version = "0.1.0", path = "crates/bevy_mod_spr" }
+bevy_mod_wad = { version = "0.1.0", path = "crates/bevy_mod_wad" }
 bevy_mod_pakfile = { version = "0.2.0", path = "crates/bevy_mod_pakfile" }
 bevy_mod_commands = { version = "0.1.0", path = "crates/bevy_mod_commands" }
 bevy_mod_atlas_text = { version = "0.1.0", path = "crates/bevy_mod_atlas_text" }
@@ -99,6 +111,7 @@ futures-byteorder = "1.0.1"
 hashbrown = { version = "0.15", features = ["serde"] }
 internment = { version = "0.8", features = ["arc"] }
 itertools = "0.14"
+inventory = "0.3"
 memmap2 = "0.9"
 moonshine-save = "0.8"
 nom = "7.1"
@@ -115,43 +128,7 @@ unicode-width = "0.2"
 qbsp = { version = "0.17", features = ["bevy_reflect", "serde"] }
 ron = "0.12"
 
-[dependencies]
-anyhow.workspace = true
-seismon-utils.workspace = true
-seismon-net.workspace = true
-seismon-net-nq.workspace = true
-seismon-bsp.workspace = true
-bevy_mod_mdl.workspace = true
-bevy_mod_spr.workspace = true
-bevy_mod_pakfile.workspace = true
-bevy_mod_commands.workspace = true
-bevy_mod_atlas_text.workspace = true
-lined.workspace = true
-
-bevy_dev_tools = { workspace = true, optional = true }
-bevy = { workspace = true, features = ["tga"] }
-bevy_billboard.workspace = true
-bevy_hanabi.workspace = true
-beef.workspace = true
-bitflags.workspace = true
-byteorder.workspace = true
-clap.workspace = true
-futures.workspace = true
-futures-byteorder.workspace = true
-hashbrown.workspace = true
-itertools.workspace = true
-moonshine-save.workspace = true
-nom.workspace = true
-num.workspace = true
-num-derive.workspace = true
-num-traits.workspace = true
-ron.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-snafu.workspace = true
-qbsp = { workspace = true, features = ["bevy_reflect", "serde"] }
-
-arrayvec.workspace = true
+# Used by the engine crates.
 chrono = { version = "0.4", default-features = false, features = [
     "clock",
     "std",
@@ -160,35 +137,61 @@ md4 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
 bevy_seedling = { version = "0.9", features = ["effects"] }
-bevy-inspector-egui = { version = "0.38", optional = true }
+bevy-inspector-egui = "0.38"
 bitvec = "1.0"
-bumpalo = "3.4"
-bytemuck = "1.14"
 crossbeam-channel = "0.5"
 dashmap = "6.2"
 event-listener = "5.4"
 hi_sparse_bitset = { version = "0.10", features = ["simd"] }
 image = "0.25"
 imstr = "0.2"
-indexmap = "2.9"
 rand = { version = "0.9", features = ["thread_rng"] }
-slab = "0.4"
 smol_str = "0.2"
 strum = "0.26"
 strum_macros = "0.26"
-uuid = "1.12"
 bevy_qcvm_scripting = { version = "0.1", features = ["jit"] }
 parking_lot = "0.12"
 qcvm-defs-quake1 = "0.6"
 qcvm-defs-csqc = "0.6"
 wgpu = { version = "30.0", features = ["spirv", "vulkan-portability"] }
+tracing = "^0.1"
+tracy-client = { version = "0.19", default-features = false }
+directories = "6.0"
 
-tracing = { version = "^0.1", optional = true }
-tracy-client = { version = "0.19", optional = true, default-features = false }
+[dependencies]
+anyhow.workspace = true
+seismon-client.workspace = true
+seismon-core.workspace = true
+seismon-physics.workspace = true
+seismon-qc.workspace = true
+seismon-server.workspace = true
+seismon-net.workspace = true
+seismon-bsp.workspace = true
+bevy_mod_mdl.workspace = true
+bevy_mod_spr.workspace = true
+bevy_mod_pakfile.workspace = true
+bevy_mod_commands.workspace = true
+
+bevy_dev_tools = { workspace = true, optional = true }
+bevy = { workspace = true, features = ["tga"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+bevy_seedling.workspace = true
+bevy-inspector-egui = { workspace = true, optional = true }
+image.workspace = true
+
+tracing = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-directories = { version = "6.0", optional = true }
+directories = { workspace = true, optional = true }
 seismon-lq-downloader = { workspace = true, optional = true }
+
+[dev-dependencies]
+bevy_mod_wad.workspace = true
+bevy_qcvm_scripting.workspace = true
+qcvm-defs-quake1.workspace = true
 
 [features]
 default = ["lq-auto-download"]
@@ -199,21 +202,22 @@ dev-tools = [
     "dep:bevy-inspector-egui",
     "bevy/bevy_dev_tools",
     "bevy/render_dev_tools",
+    "seismon-client/dev-tools",
 ]
 tracing-disabled = ["dep:tracing", "tracing/max_level_off"]
 # Profiling. See `src/bin/seismon-bench.rs` for how these are used.
 #
 # Seismon's own spans (`perf_span!`) and Bevy's per-system spans. Not for measuring frame times,
 # as the spans have a cost.
-trace = ["bevy/trace"]
+trace = ["bevy/trace", "seismon-core/trace", "seismon-physics/trace", "seismon-qc/trace", "seismon-server/trace", "seismon-client/trace"]
 # Streams spans to a Tracy profiler (0.15) or `tracy-capture`.
-trace-tracy = ["trace", "bevy/trace_tracy", "dep:tracy-client"]
+trace-tracy = ["trace", "bevy/trace_tracy", "seismon-server/trace-tracy"]
 # Also records every allocation in Tracy. Slow.
 trace-tracy-memory = ["trace-tracy", "bevy/trace_tracy_memory"]
 # Writes spans to a `trace-*.json` file, for `chrome://tracing` or Perfetto.
 trace-chrome = ["trace", "bevy/trace_chrome"]
 # Counts events such as QuakeC calls and entity updates, as `seismon/...` diagnostics.
-perf-counters = []
+perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters", "seismon-qc/perf-counters", "seismon-server/perf-counters", "seismon-client/perf-counters"]
 
 [profile.release]
 strip = "symbols"

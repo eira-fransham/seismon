@@ -22,7 +22,7 @@ use seismon::{
     common::net::{ButtonFlags, ClientCmd, ClientStat, ServerCmd, ServerMessage},
     server::{clock::DEFAULT_TICK, parity},
 };
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 /// The player's edict.
 const PLAYER: u16 = 1;

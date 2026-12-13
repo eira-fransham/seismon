@@ -16,7 +16,7 @@ use common::{
     MAX_LOAD_FRAMES, MessageDecoder, TICK, TestApp, build_app, quake_dir, send, string_cmd,
 };
 use seismon::common::net::{ButtonFlags, ClientCmd, ServerCmd, ServerMessage};
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 /// The edict of the only client.
 const PLAYER: u32 = 1;

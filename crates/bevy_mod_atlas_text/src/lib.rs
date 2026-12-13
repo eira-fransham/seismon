@@ -14,7 +14,7 @@ use bevy::{
     prelude::*,
     ui::{JustifyContent, UiRect, UiSystems, Val, widget::ImageNode},
 };
-use seismon_utils::{QStr, QString};
+use seismon_qstr::{QStr, QString};
 
 /// Spawns and updates the glyph entities of every [`AtlasText`].
 pub struct AtlasTextPlugin;

@@ -19,6 +19,7 @@ use std::{
 
 use bevy::prelude::*;
 use bevy_mod_commands::PendingCommands;
+use bevy_mod_wad::{Palette, PaletteLoader, QPicLoader};
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use bevy_qcvm_scripting::{QcEntity, QcProgs, QcVmEntities, QcVmInstance, qcvm};
 use common::{MAX_LOAD_FRAMES, build_app_with_setup};
@@ -30,11 +31,11 @@ use seismon::{
             scene::CsqcScene,
         },
     },
-    common::{
-        qc::{CsqcBuiltins, QcStorage, QcValue, with_vm_ctx},
+    physics::{collision::Collision, hull::BrushModel, model::Model},
+    qc::{
+        CsqcBuiltins, QcStorage, QcValue,
         script::{self, ScriptSchema},
-        wad::{Palette, PaletteLoader, QPicLoader},
-        world::{collision::Collision, hull::BrushModel, model::Model},
+        with_vm_ctx,
     },
 };
 

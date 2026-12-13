@@ -1,0 +1,19 @@
+[package]
+name = "bevy_mod_wad"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "Load Quake 1 palettes, pictures and .wad texture archives"
+
+[dependencies]
+anyhow.workspace = true
+bevy.workspace = true
+seismon-qstr.workspace = true
+
+futures.workspace = true
+futures-byteorder.workspace = true
+num-traits.workspace = true
+num-derive.workspace = true
+serde.workspace = true
+snafu.workspace = true

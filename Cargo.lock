@@ -1739,7 +1739,7 @@ name = "bevy_mod_atlas_text"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "seismon-utils",
+ "seismon-qstr",
 ]
 
 [[package]]
@@ -1780,11 +1780,12 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_world_serialization",
+ "bitflags 2.13.2",
  "futures",
  "futures-byteorder",
+ "num-derive 0.4.2",
  "num-traits",
  "qbsp",
- "seismon-utils",
  "serde",
  "snafu",
 ]
@@ -1833,7 +1834,21 @@ dependencies = [
  "num-derive 0.4.2",
  "num-traits",
  "qbsp",
- "seismon-utils",
+ "serde",
+ "snafu",
+]
+
+[[package]]
+name = "bevy_mod_wad"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "futures",
+ "futures-byteorder",
+ "num-derive 0.4.2",
+ "num-traits",
+ "seismon-qstr",
  "serde",
  "snafu",
 ]
@@ -7863,70 +7878,31 @@ name = "seismon"
 version = "0.5.0-pre-1"
 dependencies = [
  "anyhow",
- "arrayvec",
- "beef",
  "bevy",
  "bevy-inspector-egui",
- "bevy_billboard",
  "bevy_dev_tools",
- "bevy_hanabi",
- "bevy_mod_atlas_text",
  "bevy_mod_commands",
  "bevy_mod_mdl",
  "bevy_mod_pakfile",
  "bevy_mod_spr",
+ "bevy_mod_wad",
  "bevy_qcvm_scripting",
  "bevy_seedling",
- "bitflags 2.13.2",
- "bitvec",
- "bumpalo",
- "bytemuck",
- "byteorder",
- "chrono",
  "clap",
- "crossbeam-channel",
- "dashmap 6.2.1",
  "directories",
- "event-listener",
- "futures",
- "futures-byteorder",
- "hashbrown 0.15.5",
- "hi_sparse_bitset",
  "image",
- "imstr",
- "indexmap",
- "itertools 0.14.0",
- "lined",
- "md4",
- "moonshine-save",
- "nom 7.1.3",
- "num",
- "num-derive 0.4.2",
- "num-traits",
- "parking_lot",
- "qbsp",
- "qcvm-defs-csqc",
  "qcvm-defs-quake1",
- "rand 0.9.5",
- "ron",
  "seismon-bsp",
+ "seismon-client",
+ "seismon-core",
  "seismon-lq-downloader",
  "seismon-net",
- "seismon-net-nq",
- "seismon-utils",
+ "seismon-physics",
+ "seismon-qc",
+ "seismon-server",
  "serde",
  "serde_json",
- "sha1",
- "sha2",
- "slab",
- "smol_str",
- "snafu",
- "strum 0.26.3",
- "strum_macros 0.26.4",
  "tracing",
- "tracy-client",
- "uuid",
- "wgpu",
 ]
 
 [[package]]
@@ -7941,6 +7917,7 @@ dependencies = [
  "bevy_mesh",
  "bevy_reflect",
  "bevy_trenchbroom_macros",
+ "bitvec",
  "bytemuck",
  "default-struct-builder",
  "disjoint-sets",
@@ -7962,13 +7939,82 @@ dependencies = [
 ]
 
 [[package]]
+name = "seismon-client"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "beef",
+ "bevy",
+ "bevy_billboard",
+ "bevy_hanabi",
+ "bevy_mod_atlas_text",
+ "bevy_mod_commands",
+ "bevy_mod_mdl",
+ "bevy_mod_pakfile",
+ "bevy_mod_wad",
+ "bevy_qcvm_scripting",
+ "bevy_seedling",
+ "bitvec",
+ "chrono",
+ "clap",
+ "futures-byteorder",
+ "hashbrown 0.15.5",
+ "image",
+ "imstr",
+ "itertools 0.14.0",
+ "nom 7.1.3",
+ "num",
+ "qbsp",
+ "qcvm-defs-csqc",
+ "rand 0.9.5",
+ "seismon-bsp",
+ "seismon-core",
+ "seismon-net",
+ "seismon-physics",
+ "seismon-qc",
+ "seismon-qstr",
+ "seismon-server",
+ "serde",
+ "serde_json",
+ "smol_str",
+ "snafu",
+ "strum 0.26.3",
+ "strum_macros 0.26.4",
+ "wgpu",
+]
+
+[[package]]
+name = "seismon-core"
+version = "0.5.0-pre-1"
+dependencies = [
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "byteorder",
+ "clap",
+ "event-listener",
+ "futures",
+ "futures-byteorder",
+ "inventory",
+ "itertools 0.14.0",
+ "lined",
+ "qbsp",
+ "seismon-bsp",
+ "seismon-net",
+ "seismon-net-nq",
+ "seismon-qstr",
+ "snafu",
+]
+
+[[package]]
 name = "seismon-lq-downloader"
 version = "0.4.0"
 dependencies = [
  "bevy",
  "bevy_ecs",
  "bevy_mod_atlas_text",
- "seismon-utils",
+ "seismon-qstr",
  "serde",
  "serde_json",
  "snafu",
@@ -7984,10 +8030,11 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
+ "bevy_reflect",
  "bitflags 2.13.2",
  "num-derive 0.4.2",
  "num-traits",
- "seismon-utils",
+ "seismon-qstr",
  "snafu",
 ]
 
@@ -8006,25 +8053,92 @@ dependencies = [
  "num-derive 0.4.2",
  "num-traits",
  "seismon-net",
- "seismon-utils",
+ "seismon-qstr",
  "snafu",
 ]
 
 [[package]]
-name = "seismon-utils"
-version = "0.4.1"
+name = "seismon-physics"
+version = "0.5.0-pre-1"
 dependencies = [
  "arrayvec",
- "beef",
- "bevy_math",
- "bevy_reflect",
+ "bevy",
+ "bevy_mod_mdl",
  "bitflags 2.13.2",
+ "itertools 0.14.0",
+ "num",
+ "num-derive 0.4.2",
+ "num-traits",
+ "qbsp",
+ "seismon-core",
+ "seismon-net",
+ "serde",
+ "snafu",
+]
+
+[[package]]
+name = "seismon-qc"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "bevy_qcvm_scripting",
+ "chrono",
+ "dashmap 6.2.1",
+ "hashbrown 0.15.5",
+ "md4",
+ "parking_lot",
+ "qcvm-defs-csqc",
+ "qcvm-defs-quake1",
+ "seismon-core",
+ "seismon-qstr",
+ "serde",
+ "sha1",
+ "sha2",
+]
+
+[[package]]
+name = "seismon-qstr"
+version = "0.5.0-pre-1"
+dependencies = [
+ "beef",
  "byteorder",
  "futures",
  "futures-byteorder",
- "nom 7.1.3",
- "num-derive 0.4.2",
- "num-traits",
+]
+
+[[package]]
+name = "seismon-server"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "bevy_qcvm_scripting",
+ "bitvec",
+ "byteorder",
+ "clap",
+ "crossbeam-channel",
+ "futures",
+ "hashbrown 0.15.5",
+ "hi_sparse_bitset",
+ "moonshine-save",
+ "num",
+ "qcvm-defs-quake1",
+ "rand 0.9.5",
+ "ron",
+ "seismon-bsp",
+ "seismon-core",
+ "seismon-net",
+ "seismon-physics",
+ "seismon-qc",
+ "seismon-qstr",
+ "serde",
+ "snafu",
+ "tracy-client",
 ]
 
 [[package]]

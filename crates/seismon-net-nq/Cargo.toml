@@ -12,7 +12,7 @@ repository.workspace = true
 
 [dependencies]
 seismon-net.workspace = true
-seismon-utils.workspace = true
+seismon-qstr.workspace = true
 
 bevy_app.workspace = true
 bevy_ecs.workspace = true
