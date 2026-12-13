@@ -280,7 +280,7 @@ impl bevy_qcvm_scripting::QcStorage for VmStorage {
         offset: u16,
         ty: Type,
     ) -> StorageResult<Value> {
-        seismon_core::perf_count!(QC_FIELD_GETS);
+        seismon_core::perf_count!(crate::counters::FIELD_GETS);
         let bound = self.bound()?;
         let slot = slot(&bound.fields, offset, ty)?;
         let storage = bound.storage(world)?;
@@ -296,7 +296,7 @@ impl bevy_qcvm_scripting::QcStorage for VmStorage {
         offset: u16,
         value: Value,
     ) -> StorageResult<()> {
-        seismon_core::perf_count!(QC_FIELD_SETS);
+        seismon_core::perf_count!(crate::counters::FIELD_SETS);
         let bound = self.bound()?;
         bound.set(
             world,

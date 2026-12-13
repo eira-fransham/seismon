@@ -636,7 +636,7 @@ impl Collision {
         end: Vec3,
         kind: CollideKind,
     ) -> Result<(Trace, Option<Entity>), CollisionError> {
-        seismon_core::perf_count!(COLLISION_TRACES);
+        seismon_core::perf_count!(crate::counters::TRACES);
         seismon_core::perf_span_detailed!("trace_move");
         debug!("start={start} min={min} max={max} end={end}",);
 

@@ -25,6 +25,7 @@ clap.workspace = true
 event-listener.workspace = true
 futures.workspace = true
 futures-byteorder.workspace = true
+inventory = { workspace = true, optional = true }
 itertools.workspace = true
 qbsp.workspace = true
 snafu.workspace = true
@@ -33,4 +34,4 @@ snafu.workspace = true
 # See the root crate's features. The `perf_*!` macros check these features in the crate that
 # calls them, so every crate that uses them has (and forwards) both.
 trace = ["bevy/trace"]
-perf-counters = []
+perf-counters = ["dep:inventory"]

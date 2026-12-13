@@ -111,6 +111,7 @@ futures-byteorder = "1.0.1"
 hashbrown = { version = "0.15", features = ["serde"] }
 internment = { version = "0.8", features = ["arc"] }
 itertools = "0.14"
+inventory = "0.3"
 memmap2 = "0.9"
 moonshine-save = "0.8"
 nom = "7.1"

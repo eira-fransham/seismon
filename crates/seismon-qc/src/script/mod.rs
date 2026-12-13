@@ -101,7 +101,7 @@ pub fn call_fn(
         warn!("Tried to call the null function");
         return Ok(qcvm::Value::Void);
     }
-    seismon_core::perf_count!(QC_CALLS);
+    seismon_core::perf_count!(crate::counters::CALLS);
     seismon_core::perf_span_detailed!("qc_call");
     let args = script_args(root, args);
     let mut vm = world
@@ -122,7 +122,7 @@ pub fn call_named(
         return Ok(None);
     };
     seismon_core::perf_span!("qc_call_named", name);
-    seismon_core::perf_count!(QC_CALLS);
+    seismon_core::perf_count!(crate::counters::CALLS);
     let args = script_args(root, args);
     let mut vm = world.entity_mut(root);
     vm.call(function, args).map(Some).map_err(|e| e.context(format!("in {name}")))

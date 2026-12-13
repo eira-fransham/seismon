@@ -15,6 +15,7 @@
 //! [`QcOwnedBy`]: bevy_qcvm_scripting::QcOwnedBy
 
 pub mod core_builtins;
+pub mod counters;
 pub mod ext;
 pub mod extension;
 pub mod parse;

@@ -4,6 +4,7 @@ mod ai;
 pub mod app;
 pub mod clock;
 mod commands;
+pub mod counters;
 mod cvars;
 pub mod error;
 mod host;
@@ -2062,7 +2063,7 @@ pub mod systems {
 
         for (client_id, client) in clients {
             seismon_core::perf_span!("snapshot", client_id);
-            seismon_core::perf_count!(SERVER_SNAPSHOTS);
+            seismon_core::perf_count!(crate::counters::SNAPSHOTS);
             // The set is swapped with the spare one while it's updated, and swapped back once
             // the client has been written to.
             let client_entity = {
@@ -2087,7 +2088,7 @@ pub mod systems {
 
             let baselines_span = seismon_core::perf_enter!("baselines");
             entity_cache.clear();
-            seismon_core::perf_count!(SERVER_EDICT_SCANS);
+            seismon_core::perf_count!(crate::counters::EDICT_SCANS);
             entity_cache.extend(
                 ctx.edicts().iter().filter(|(edict, _)| !sent_baseline.contains(*edict as usize)),
             );
@@ -2099,7 +2100,7 @@ pub mod systems {
                 if ctx.is_networked(entity)
                     && let Some(state) = ctx.entity_state(entity)
                 {
-                    seismon_core::perf_count!(SERVER_BASELINES);
+                    seismon_core::perf_count!(crate::counters::BASELINES);
                     packet.push(state.spawn_baseline(edict as _));
                     // TODO: This is leftover from when we had `new_entities`, we need to
                     // reimplement it properly since this will break if we have multiple clients.
@@ -2128,7 +2129,7 @@ pub mod systems {
             };
 
             // Skip world entity
-            seismon_core::perf_count!(SERVER_EDICT_SCANS);
+            seismon_core::perf_count!(crate::counters::EDICT_SCANS);
             entity_cache.extend(ctx.edicts().range(1..));
             for (edict, entity) in entity_cache.drain(..) {
                 // Never send an update for an entity the client has no baseline for.
@@ -2164,7 +2165,7 @@ pub mod systems {
 
                 // We send a `FastUpdate` even if the update is empty, as the client hides any
                 // entity that isn't in a frame.
-                seismon_core::perf_count!(SERVER_FAST_UPDATES);
+                seismon_core::perf_count!(crate::counters::FAST_UPDATES);
                 packet.push(ServerCmd::FastUpdate(update));
             }
             drop(fast_updates_span);
@@ -2179,7 +2180,7 @@ pub mod systems {
             // broadcasted events related to those entities
             seismon_core::perf_span!("broadcast_and_sounds");
             let level = ctx.level();
-            seismon_core::perf_count!(SERVER_BROADCAST_CMDS, level.broadcast.len());
+            seismon_core::perf_count!(crate::counters::BROADCAST_CMDS, level.broadcast.len());
             packet.append(&level.broadcast);
 
             // The listener's audible set is only needed if a sound might be culled. If the
@@ -2198,7 +2199,7 @@ pub mod systems {
                     || !sound.cull
                     || seismon_bsp::bsp::vis::Vis::hearable(&sound.audible, &audible);
                 if hearable {
-                    seismon_core::perf_count!(SERVER_SOUNDS);
+                    seismon_core::perf_count!(crate::counters::SOUNDS);
                     packet.push(sound.cmd.clone());
                 }
             }
@@ -2209,14 +2210,14 @@ pub mod systems {
                 std::mem::swap(&mut active.sent_baseline, &mut *spare_baseline);
             }
 
-            seismon_core::perf_count!(SERVER_SNAPSHOT_CMDS, packet.len());
+            seismon_core::perf_count!(crate::counters::SNAPSHOT_CMDS, packet.len());
             let payload = {
                 seismon_core::perf_span!("payload");
                 server_payload(world, server, packet)
             };
             #[cfg(feature = "perf-counters")]
             if let ServerPayload::Encoded(bytes) = &payload {
-                seismon_core::perf_count!(SERVER_PAYLOAD_BYTES, bytes.len());
+                seismon_core::perf_count!(crate::counters::PAYLOAD_BYTES, bytes.len());
             }
             world.write_message(ServerMessage {
                 client_id,

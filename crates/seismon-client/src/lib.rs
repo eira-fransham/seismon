@@ -5,6 +5,7 @@ mod blob_shadow;
 mod brush_model_lighting;
 pub mod commands;
 pub mod console;
+pub mod counters;
 // TODO: Put this behind a feature flag
 pub mod csqc;
 mod cvars;
@@ -406,6 +407,9 @@ where
 
         saves::build(app);
         screenshot::build(app);
+
+        #[cfg(feature = "perf-counters")]
+        app.add_observer(|_: On<Add<Node>>| seismon_core::perf_count!(counters::UI_NODES));
 
         let app = app
             .init_asset::<Palette>()
@@ -1734,17 +1738,17 @@ mod systems {
                 for ServerMessage { client_id, payload, .. } in reader.read(&server_events) {
                     // TODO: Actually use correct client id
                     if *client_id == 0 {
-                        seismon_core::perf_count!(CLIENT_MESSAGES);
+                        seismon_core::perf_count!(crate::counters::MESSAGES);
                         #[cfg(feature = "perf-counters")]
                         let before = pending.len();
                         payload.decode_into(decoder, pending);
                         #[cfg(feature = "perf-counters")]
                         {
                             let decoded = pending.len() - before;
-                            seismon_core::perf_count!(CLIENT_SERVER_CMDS, decoded);
+                            seismon_core::perf_count!(crate::counters::SERVER_CMDS, decoded);
                             // Structured payloads are cloned out of the shared message.
                             if matches!(payload, ServerPayload::Structured { .. }) {
-                                seismon_core::perf_count!(CLIENT_CMD_CLONES, decoded);
+                                seismon_core::perf_count!(crate::counters::CMD_CLONES, decoded);
                             }
                         }
                     }
@@ -1794,7 +1798,7 @@ mod systems {
             }
 
             seismon_core::perf_span!("execute_server_cmds", count = server_cmds.len());
-            seismon_core::perf_count!(CLIENT_CMD_CLONES, server_cmds.len());
+            seismon_core::perf_count!(crate::counters::CMD_CLONES, server_cmds.len());
             let mut server_cmds = server_cmds.read().cloned();
 
             let status = loop {

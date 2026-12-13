@@ -142,7 +142,7 @@ impl ServerCtx<'_> {
         callbacks.nextthink = 0.0;
 
         // Call entity's think function.
-        seismon_core::perf_count!(SERVER_THINKS);
+        seismon_core::perf_count!(crate::counters::THINKS);
         seismon_core::perf_span_detailed!("think");
         let think = callbacks.think.clone();
         let worldspawn = self.worldspawn();
@@ -372,7 +372,7 @@ impl ServerCtx<'_> {
         let max_clients = self.world.resource::<super::Session>().max_clients();
 
         seismon_core::perf_span!("physics_entities");
-        seismon_core::perf_count!(SERVER_EDICT_SCANS);
+        seismon_core::perf_count!(crate::counters::EDICT_SCANS);
         for (edict, ent_id) in self.edicts().iter().collect::<Vec<_>>() {
             if self.globals().force_retouch != 0.0 {
                 // Force all entities to touch triggers, even if they didn't
@@ -843,7 +843,7 @@ impl ServerCtx<'_> {
         }
 
         seismon_core::perf_span!("move_push");
-        seismon_core::perf_count!(SERVER_PUSHERS);
+        seismon_core::perf_count!(crate::counters::PUSHERS);
 
         let move_amt = velocity * move_time_f32;
 

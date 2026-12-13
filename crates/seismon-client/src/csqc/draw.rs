@@ -254,7 +254,7 @@ pub fn render_csqc_2d(
     // at `UI_SCALE`.
     scale_full_screen_node(&mut node, &mut transform, scene.view.ui_scale);
     commands.entity(root).despawn_children();
-    seismon_core::perf_count!(CLIENT_CSQC_NODES, draw_list.cmds.len());
+    seismon_core::perf_count!(crate::counters::CSQC_NODES, draw_list.cmds.len());
 
     // The parent that drawing currently goes to: the root, or a clipping node.
     let mut parent = root;

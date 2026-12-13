@@ -2,6 +2,7 @@
 //! and server-side QC, so that both SSQC and CSQC can trace against the world and their own entities.
 
 pub mod collision;
+pub mod counters;
 pub mod hull;
 pub mod model;
 pub mod movement;

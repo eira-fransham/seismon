@@ -7996,6 +7996,7 @@ dependencies = [
  "event-listener",
  "futures",
  "futures-byteorder",
+ "inventory",
  "itertools 0.14.0",
  "lined",
  "qbsp",

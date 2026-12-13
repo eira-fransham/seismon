@@ -145,7 +145,7 @@ pub fn run_server_ticks(world: &mut World) {
     let mut n = 0u32;
     while world.resource_mut::<ServerClock>().expend() {
         seismon_core::perf_span!("server_tick", n);
-        seismon_core::perf_count!(SERVER_TICKS);
+        seismon_core::perf_count!(crate::counters::TICKS);
         #[cfg(feature = "trace-tracy")]
         if let Some(client) = tracy_client::Client::running() {
             client.secondary_frame_mark(tracy_client::frame_name!("server tick"));
