@@ -34,8 +34,8 @@ use seismon::{
     common::{
         qc::{CsqcBuiltins, QcStorage, QcValue, with_vm_ctx},
         script::{self, ScriptSchema},
-        world::{collision::Collision, hull::BrushModel, model::Model},
     },
+    physics::{collision::Collision, hull::BrushModel, model::Model},
 };
 
 const SYS_QC: &str = include_str!("csqc/sys.qc");

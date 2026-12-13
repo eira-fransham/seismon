@@ -26,7 +26,9 @@ use crate::{
         input::game::{AnyInput, named_inputs},
         view,
     },
-    common::{console::ConsoleOutput, qc::QcValue, script::as_f32},
+    common::console::ConsoleOutput,
+    common::qc::QcValue,
+    common::script::as_f32,
 };
 
 /// `CSQC_InputEvent` event types (`IE_*`).

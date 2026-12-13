@@ -1,20 +1,18 @@
 //! Engine-level views of entity fields.
 
 use crate::{
-    common::{
-        net::{ButtonFlags, DEFAULT_ALPHA, EntityEffects, EntityState},
-        world::phys::MoveKind,
-    },
+    common::net::{ButtonFlags, DEFAULT_ALPHA, EntityEffects, EntityState},
     server::{
         limit_vec3,
         qc::fields::{EntPhysics, EntPlayer, EntRender},
     },
 };
+use seismon_physics::phys::MoveKind;
 
 use bevy::{prelude::*, shape::Aabb3d};
 use num::FromPrimitive;
 
-pub use crate::common::world::{EntityError, EntityFlags, EntitySolid};
+pub use seismon_physics::{EntityError, EntityFlags, EntitySolid};
 
 impl EntPhysics {
     pub fn solid(&self) -> Result<EntitySolid, EntityError> {

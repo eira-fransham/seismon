@@ -15,15 +15,13 @@ use crate::{
         input::{InputFocus, game::GameInput},
         state::{ClientState, PlayerInfo, Worldspawn},
     },
-    common::{
-        console::ConsoleOutput,
-        qc::{
-            QcStorage, QcValue, QcVmCtx,
-            ext::{qc_string, strings::atof},
-            stub::{Ent, S, string},
-            text::com_parse,
-            with_vm_ctx,
-        },
+    common::console::ConsoleOutput,
+    common::qc::{
+        QcStorage, QcValue, QcVmCtx,
+        ext::{qc_string, strings::atof},
+        stub::{Ent, S, string},
+        text::com_parse,
+        with_vm_ctx,
     },
 };
 

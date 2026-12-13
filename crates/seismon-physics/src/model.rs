@@ -3,7 +3,7 @@ use bevy_mod_mdl::MdlFileError;
 use bevy_mod_mdl::model::{ModelFlags, SyncType};
 use snafu::Snafu;
 
-use crate::world::hull::BrushModel;
+use crate::hull::BrushModel;
 
 #[derive(Snafu, Debug)]
 pub enum ModelError {

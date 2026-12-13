@@ -4,21 +4,21 @@ pub use self::{
     entity::{EntityError, EntityFlags, EntitySolid},
     phys::{MoveKind, Trace, TraceEnd, TraceEndKind, TraceStart},
 };
-pub use crate::common::world::{hull, model, phys};
 pub use seismon_bsp::bsp::vis::Vis as LevelVis;
+pub use seismon_physics::{hull, model, phys};
 
 use bevy::prelude::*;
 
-pub use crate::common::world::collision::{
-    Collision as LevelCollision, CollisionBounds, CollisionEntities, CollisionEntity,
-    CollisionError,
-};
 use crate::server::{
     error::ServerError,
     qc::{
         edict::{Edict, EdictTable},
         fields::{AreaLink, EntAi, EntCallbacks, EntPhysics, EntRender},
     },
+};
+pub use seismon_physics::collision::{
+    Collision as LevelCollision, CollisionBounds, CollisionEntities, CollisionEntity,
+    CollisionError,
 };
 
 impl From<CollisionError> for ServerError {

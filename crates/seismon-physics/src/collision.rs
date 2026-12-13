@@ -636,8 +636,8 @@ impl Collision {
         end: Vec3,
         kind: CollideKind,
     ) -> Result<(Trace, Option<Entity>), CollisionError> {
-        crate::perf_count!(COLLISION_TRACES);
-        crate::perf_span_detailed!("trace_move");
+        seismon_core::perf_count!(COLLISION_TRACES);
+        seismon_core::perf_span_detailed!("trace_move");
         debug!("start={start} min={min} max={max} end={end}",);
 
         let worldspawn = ents.worldspawn(world);
@@ -847,7 +847,7 @@ impl Collision {
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::world::hull::BrushModel;
+    use crate::hull::BrushModel;
 
     #[derive(Component)]
     struct TestEnt {

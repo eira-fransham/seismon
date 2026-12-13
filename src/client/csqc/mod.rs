@@ -50,15 +50,13 @@ use crate::{
         ClientGameState, ClientRoot, Connection, InputHistory, IntermissionKind,
         hud::HudIntermission, input::InputFocus,
     },
-    common::{
-        console::LocalServerReplicatedCvars,
-        qc::{
-            CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
-            core_builtins::core_builtins, ext::add_shared_extensions,
-            extension::SeismonExtensionPlugin,
-        },
-        script::{self, ScriptSchema},
+    common::console::LocalServerReplicatedCvars,
+    common::qc::{
+        CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
+        core_builtins::core_builtins, ext::add_shared_extensions,
+        extension::SeismonExtensionPlugin,
     },
+    common::script::{self, ScriptSchema},
 };
 
 /// What CSQC draws, which depends on the entry points that the `csprogs.dat` defines.

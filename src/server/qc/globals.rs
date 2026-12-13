@@ -8,7 +8,8 @@ use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use hashbrown::HashMap;
 
 use crate::{
-    common::{qc::QcHandle, script::ScriptSchema},
+    common::qc::QcHandle,
+    common::script::ScriptSchema,
     server::qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch},
 };
 

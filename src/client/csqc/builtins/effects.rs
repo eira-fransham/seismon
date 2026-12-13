@@ -17,13 +17,11 @@ use crate::{
         },
         temp_entity::{BeamKey, TempEntityAssets, temp_entity_effects},
     },
-    common::{
-        net::{BeamEntityKind, PointEntityKind, TempEntity},
-        qc::{
-            QcVmCtx,
-            stub::{Ent, S, Vec3Arg, string},
-            with_vm_ctx,
-        },
+    common::net::{BeamEntityKind, PointEntityKind, TempEntity},
+    common::qc::{
+        QcVmCtx,
+        stub::{Ent, S, Vec3Arg, string},
+        with_vm_ctx,
     },
 };
 

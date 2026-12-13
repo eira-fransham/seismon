@@ -16,7 +16,6 @@ seismon-net.workspace = true
 seismon-net-nq.workspace = true
 seismon-qstr.workspace = true
 bevy_mod_commands.workspace = true
-bevy_mod_mdl.workspace = true
 lined.workspace = true
 
 anyhow.workspace = true

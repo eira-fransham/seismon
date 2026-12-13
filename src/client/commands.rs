@@ -7,10 +7,7 @@ use bevy_mod_commands::{
 };
 use clap::Parser;
 
-use crate::{
-    client::NewConnection,
-    common::{console::TextAsset, net::SignOnStage},
-};
+use crate::{client::NewConnection, common::console::TextAsset, common::net::SignOnStage};
 
 use super::{
     Connection, ConnectionStage, ConnectionTarget, DemoQueue, LocalServer, connect,

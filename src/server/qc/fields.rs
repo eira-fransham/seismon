@@ -20,7 +20,8 @@ use qcvm_defs_quake1::FieldAddr;
 use snafu::Snafu;
 
 use crate::{
-    common::{qc::QcHandle, script::ScriptVar},
+    common::qc::QcHandle,
+    common::script::ScriptVar,
     server::qc::{edict::Edict, is_storable},
 };
 

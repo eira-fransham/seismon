@@ -19,7 +19,8 @@ use crate::{
         state::ViewModel,
         systems::frame::ViewFor,
     },
-    common::{math::make_vectors, net::DEFAULT_VIEWHEIGHT},
+    common::math::make_vectors,
+    common::net::DEFAULT_VIEWHEIGHT,
 };
 
 /// Per-view state used to compute the final camera and viewmodel transforms. Lives on the view

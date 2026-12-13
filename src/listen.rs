@@ -17,10 +17,8 @@ use crate::{
         console::{ForwardTo, ForwardToServer},
         input::InputFocus,
     },
-    common::{
-        console::{ConsolePrint, LocalServerReplicatedCvars, changed_cvars},
-        net::{ClientMessage, LOCAL_CLIENT_ID, ServerMessage, SignOnStage},
-    },
+    common::console::{ConsolePrint, LocalServerReplicatedCvars, changed_cvars},
+    common::net::{ClientMessage, LOCAL_CLIENT_ID, ServerMessage, SignOnStage},
     server::{
         LocalClientRequest, SeismonServerPlugin, ServerEvent,
         app::{build_server_app, spawn_server_thread},

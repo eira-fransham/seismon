@@ -3,14 +3,12 @@
 
 use bevy::prelude::*;
 
-use crate::{
-    common::world::movement::{self, MoveCtx, MoveEntity},
-    server::{
-        ServerCtx,
-        error::ServerError,
-        world::{EntityFlags, Trace, hull::BspLeafContents, phys::CollideKind},
-    },
+use crate::server::{
+    ServerCtx,
+    error::ServerError,
+    world::{EntityFlags, Trace, hull::BspLeafContents, phys::CollideKind},
 };
+use seismon_physics::movement::{self, MoveCtx, MoveEntity};
 
 impl MoveCtx for ServerCtx<'_> {
     type Error = ServerError;

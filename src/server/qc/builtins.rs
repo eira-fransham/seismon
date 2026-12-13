@@ -418,7 +418,7 @@ fn builtin_lightstyle(
 
 fn builtin_walk_move(ctx: &mut ServerCtx<'_>, yaw: f32, dist: f32) -> Result<f32, ServerError> {
     let this_id = ctx.globals().self_;
-    let did_move = crate::common::world::movement::walk_move(ctx, this_id, yaw, dist)?;
+    let did_move = seismon_physics::movement::walk_move(ctx, this_id, yaw, dist)?;
 
     // Restore after `move_step`, which can run touch functions.
     let worldspawn = ctx.worldspawn();
@@ -552,7 +552,7 @@ fn builtin_make_static(ctx: &mut ServerCtx<'_>, ent: Entity) -> Result<(), Serve
 fn builtin_move_to_goal(ctx: &mut ServerCtx<'_>, dist: f32) -> Result<f32, ServerError> {
     let this_id = ctx.globals().self_;
     // TODO: `movetogoal` seemingly doesn't return anything in Quake should we remove this?
-    let did_move = crate::common::world::movement::move_to_goal(ctx, this_id, dist)?;
+    let did_move = seismon_physics::movement::move_to_goal(ctx, this_id, dist)?;
     Ok(if did_move { 1. } else { 0. })
 }
 

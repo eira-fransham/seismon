@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use crate::utils::duration_to_f32;
 use arrayvec::ArrayVec;
 use bevy::prelude::*;
+use seismon_core::utils::duration_to_f32;
 
 use serde::Deserialize;
 
@@ -16,7 +16,7 @@ use super::{
     movement::MoveCtx,
     phys::{CollideKind, CollisionResult, MoveKind, Trace},
 };
-use crate::math::{AngleVectors, angle_vectors};
+use seismon_core::math::{AngleVectors, angle_vectors};
 
 /// Access to a QuakeC VM's walking entities, on top of [`MoveCtx`].
 pub trait PlayerCtx: MoveCtx {

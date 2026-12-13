@@ -7930,6 +7930,7 @@ dependencies = [
  "seismon-lq-downloader",
  "seismon-net",
  "seismon-net-nq",
+ "seismon-physics",
  "seismon-qstr",
  "serde",
  "serde_json",
@@ -7987,7 +7988,6 @@ dependencies = [
  "arrayvec",
  "bevy",
  "bevy_mod_commands",
- "bevy_mod_mdl",
  "bevy_qcvm_scripting",
  "bitflags 2.13.2",
  "byteorder",
@@ -8065,6 +8065,25 @@ dependencies = [
  "num-traits",
  "seismon-net",
  "seismon-qstr",
+ "snafu",
+]
+
+[[package]]
+name = "seismon-physics"
+version = "0.5.0-pre-1"
+dependencies = [
+ "arrayvec",
+ "bevy",
+ "bevy_mod_mdl",
+ "bitflags 2.13.2",
+ "itertools 0.14.0",
+ "num",
+ "num-derive 0.4.2",
+ "num-traits",
+ "qbsp",
+ "seismon-core",
+ "seismon-net",
+ "serde",
  "snafu",
 ]
 

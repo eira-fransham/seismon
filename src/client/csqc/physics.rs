@@ -1,5 +1,5 @@
 //! Collision and movement for CSQC's entities, with the code that the server uses for its own
-//! (see [`crate::common::world`]).
+//! (see [`seismon_physics`]).
 //!
 //! CSQC has its own [`Collision`] (the client's map, and an area grid that only CSQC's entities
 //! are linked into) in a [`CsqcCollision`] on its worldspawn, so traces from CSQC never see the
@@ -12,20 +12,16 @@ use bevy_qcvm_scripting::QcString;
 use seismon_bsp::bsp::Bsp;
 
 use super::storage::{CsqcEdict, CsqcEdicts, CsqcFields, CsqcStorage, csqc_storage};
+use crate::common::qc::{QcValue, qc_error};
 use crate::common::script::{self, ScriptFn};
-use crate::common::{
-    qc::{QcValue, qc_error},
-    world::{
-        EntityFlags, EntitySolid,
-        collision::{
-            Collision, CollisionBounds, CollisionEntities, CollisionEntity, CollisionError,
-        },
-        hull::{BrushModel, BspLeafContents},
-        model::Model,
-        movement::{MoveCtx, MoveEntity},
-        phys::{CollideKind, MoveKind, Trace},
-        player::{PlayerCtx, PlayerVars},
-    },
+use seismon_physics::{
+    EntityFlags, EntitySolid,
+    collision::{Collision, CollisionBounds, CollisionEntities, CollisionEntity, CollisionError},
+    hull::{BrushModel, BspLeafContents},
+    model::Model,
+    movement::{MoveCtx, MoveEntity},
+    phys::{CollideKind, MoveKind, Trace},
+    player::{PlayerCtx, PlayerVars},
 };
 
 /// CSQC's collision: the client's map and the area grid of CSQC's entities, on the CSQC

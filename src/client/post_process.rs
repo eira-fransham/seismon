@@ -34,11 +34,9 @@ use crate::{
         systems::frame::ViewEntities,
         view::{self, BobVars, ViewEffects},
     },
-    common::{
-        net::ItemFlags,
-        world::hull::{BrushModel, BspLeafContents},
-    },
+    common::net::ItemFlags,
 };
+use seismon_physics::hull::{BrushModel, BspLeafContents};
 
 #[derive(Default, Debug)]
 #[non_exhaustive]

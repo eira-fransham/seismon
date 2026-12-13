@@ -20,15 +20,15 @@ use bevy_qcvm_scripting::{
 };
 
 pub use crate::common::qc::is_storable;
-use crate::common::{
-    qc::{
+use crate::{
+    common::qc::{
         QC_MAX_STATEMENTS, QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
         ext::add_shared_extensions,
         extension::SeismonExtensionPlugin,
         qc_error,
         storage::{self, QcHandle},
     },
-    script::{self, ScriptFn},
+    common::script::{self, ScriptFn},
 };
 
 use self::{

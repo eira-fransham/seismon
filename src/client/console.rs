@@ -20,13 +20,11 @@ use crate::{
         ClientRoot, Connection, Disconnect, LocalServer, NewConnection, csqc::hooks::CsqcCommands,
         input::InputFocus, text::AtlasText,
     },
-    common::{
-        console::{
-            ConsoleInput, ConsoleOutput, ConsolePrint, ConsoleText, SeismonConsoleCorePlugin,
-            Timestamp, millis_i64,
-        },
-        net::{ClientCmd, ClientMessage, ClientPayload, MessageKind},
+    common::console::{
+        ConsoleInput, ConsoleOutput, ConsolePrint, ConsoleText, SeismonConsoleCorePlugin,
+        Timestamp, millis_i64,
     },
+    common::net::{ClientCmd, ClientMessage, ClientPayload, MessageKind},
 };
 
 pub struct SeismonConsoleRenderPlugin;

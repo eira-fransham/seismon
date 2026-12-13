@@ -61,15 +61,14 @@ use crate::{
         state::ClientState,
         text::Conchars,
     },
-    common::{
-        self, Template,
-        console::{ConsoleOutput, StuffCmds, TextAsset, TextLoader, register_core_commands},
-        net::{
-            self, BlockingMode, ClientCmd, ClientMessage, ClientPayload, EntityUpdate, FITZQUAKE,
-            NETQUAKE, NetError, NetProtocol as _, QSocket, ServerCmd, ServerCmdDecoder,
-            ServerMessage, ServerPayload, SignOnStage,
-            connect::{CONNECT_PROTOCOL_VERSION, ConnectSocket, Request, Response},
-        },
+    common,
+    common::Template,
+    common::console::{ConsoleOutput, StuffCmds, TextAsset, TextLoader, register_core_commands},
+    common::net::{
+        self, BlockingMode, ClientCmd, ClientMessage, ClientPayload, EntityUpdate, FITZQUAKE,
+        NETQUAKE, NetError, NetProtocol as _, QSocket, ServerCmd, ServerCmdDecoder, ServerMessage,
+        ServerPayload, SignOnStage,
+        connect::{CONNECT_PROTOCOL_VERSION, ConnectSocket, Request, Response},
     },
 };
 

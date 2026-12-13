@@ -18,12 +18,12 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcString, qcvm::Type};
 use hashbrown::HashMap;
 
-use crate::common::{
-    qc::{
+use crate::{
+    common::qc::{
         QcStorage, QcStorageImpl, QcValue, format_value, is_storable, qc_error,
         storage::{QcHandle, no_such_field},
     },
-    script::{ScriptFn, ScriptSchema},
+    common::script::{ScriptFn, ScriptSchema},
 };
 
 /// The fields of a CSQC entity, by offset.

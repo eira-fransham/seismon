@@ -6,7 +6,8 @@ use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use snafu::Report;
 
 use crate::{
-    common::{parse, script::ScriptSchema},
+    common::parse,
+    common::script::ScriptSchema,
     server::{
         ServerCtx,
         error::ServerError,

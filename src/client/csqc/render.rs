@@ -24,10 +24,8 @@ use super::{
 };
 use crate::{
     client::{Connection, OVERLAY_RENDER_LAYER},
-    common::{
-        qc::{QcStorageImpl as _, QcValue, qc_error},
-        script,
-    },
+    common::qc::{QcStorageImpl as _, QcValue, qc_error},
+    common::script,
 };
 
 /// `addentities` masks (FTEQW's `MASK_*`).

@@ -11,7 +11,6 @@ pub mod save;
 pub mod script;
 pub mod shared_asset;
 pub mod utils;
-pub mod world;
 
 use bevy::prelude::*;
 

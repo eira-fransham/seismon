@@ -26,17 +26,13 @@ use bevy_mod_commands::{
 use bevy_qcvm_scripting::{QcOwnedBy, QcProgs, QcString};
 
 use crate::{
-    common::{
-        console::{ConsolePrint, SeismonConsoleCorePlugin, register_core_commands},
-        math::angle_vectors,
-        net::{
-            ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, MessageKind,
-            NetProtocol, NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage,
-            ServerMessageBuf, ServerPayload,
-        },
-        script::ScriptFn,
-        world::player::{MoveCmd, PlayerVars},
+    common::console::{ConsolePrint, SeismonConsoleCorePlugin, register_core_commands},
+    common::math::angle_vectors,
+    common::net::{
+        ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, MessageKind, NetProtocol,
+        NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage, ServerMessageBuf, ServerPayload,
     },
+    common::script::ScriptFn,
     server::{
         error::ServerError,
         qc::{
@@ -54,6 +50,7 @@ use crate::{
         },
     },
 };
+use seismon_physics::player::{MoveCmd, PlayerVars};
 
 use self::{precache::Precache, rng::ServerRng};
 
@@ -1511,10 +1508,8 @@ pub mod systems {
     use bevy_qcvm_scripting::{QcEntity, QcWorldspawn};
 
     use crate::{
-        common::{
-            net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
-            script::{self, ScriptSchema},
-        },
+        common::net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
+        common::script::{self, ScriptSchema},
         server::{
             qc::{
                 fields::QcFieldTable,

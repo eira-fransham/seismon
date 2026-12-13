@@ -19,14 +19,12 @@ use crate::{
         csqc::{scene::CsqcScene, storage::csqc_storage},
         sound::{MixerMessage, StartSound, StartStaticSound},
     },
-    common::{
-        qc::{
-            stub::{Ent, S, Vec3Arg, string},
-            with_vm_ctx,
-        },
-        world::EntitySolid,
+    common::qc::{
+        stub::{Ent, S, Vec3Arg, string},
+        with_vm_ctx,
     },
 };
+use seismon_physics::EntitySolid;
 
 /// The sounds that CSQC has precached, by name, on the CSQC worldspawn.
 #[derive(Component, Debug, Default)]

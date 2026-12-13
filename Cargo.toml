@@ -27,6 +27,7 @@ pkg-fmt = "zip"
 [workspace]
 members = [
     "crates/seismon-core",
+    "crates/seismon-physics",
     "crates/seismon-qstr",
     "crates/seismon-net",
     "crates/seismon-net-nq",
@@ -50,6 +51,7 @@ repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
 seismon-core = { version = "0.5.0-pre-1", path = "crates/seismon-core" }
+seismon-physics = { version = "0.5.0-pre-1", path = "crates/seismon-physics" }
 seismon-qstr = { version = "0.5.0-pre-1", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
@@ -157,6 +159,7 @@ directories = "6.0"
 [dependencies]
 anyhow.workspace = true
 seismon-core.workspace = true
+seismon-physics.workspace = true
 seismon-qstr.workspace = true
 seismon-net.workspace = true
 seismon-net-nq.workspace = true
@@ -243,7 +246,7 @@ tracing-disabled = ["dep:tracing", "tracing/max_level_off"]
 #
 # Seismon's own spans (`perf_span!`) and Bevy's per-system spans. Not for measuring frame times,
 # as the spans have a cost.
-trace = ["bevy/trace", "seismon-core/trace"]
+trace = ["bevy/trace", "seismon-core/trace", "seismon-physics/trace"]
 # Streams spans to a Tracy profiler (0.15) or `tracy-capture`.
 trace-tracy = ["trace", "bevy/trace_tracy", "dep:tracy-client"]
 # Also records every allocation in Tracy. Slow.
@@ -251,7 +254,7 @@ trace-tracy-memory = ["trace-tracy", "bevy/trace_tracy_memory"]
 # Writes spans to a `trace-*.json` file, for `chrome://tracing` or Perfetto.
 trace-chrome = ["trace", "bevy/trace_chrome"]
 # Counts events such as QuakeC calls and entity updates, as `seismon/...` diagnostics.
-perf-counters = ["seismon-core/perf-counters"]
+perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters"]
 
 [profile.release]
 strip = "symbols"

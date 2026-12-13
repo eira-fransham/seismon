@@ -14,13 +14,8 @@ use hashbrown::HashMap;
 use seismon_core::utils::{duration_from_f32, duration_to_f32};
 
 use crate::{
-    common::{
-        math::{AngleVectors, angle_vectors},
-        net::ServerCmd,
-        world::player::{
-            self, MoveCmd, PlayerCtx, PlayerVars, accelerate, clip_velocity, water_move,
-        },
-    },
+    common::math::{AngleVectors, angle_vectors},
+    common::net::ServerCmd,
     server::{
         EntCallbacks, EntPhysics, ServerCtx, ServerVars, calc_roll,
         error::ServerError,
@@ -35,6 +30,9 @@ use crate::{
             phys::{CollisionResult, Trace},
         },
     },
+};
+use seismon_physics::player::{
+    self, MoveCmd, PlayerCtx, PlayerVars, accelerate, clip_velocity, water_move,
 };
 
 impl ServerCtx<'_> {
@@ -989,7 +987,7 @@ impl ServerCtx<'_> {
     /// - The drop distance is limited to 256, so entities which are more than 256 units above a
     ///   solid surface will not actually hit the ground.
     pub fn drop_entity_to_floor(&mut self, ent_id: Entity) -> Result<bool, ServerError> {
-        crate::common::world::movement::drop_to_floor(self, ent_id)
+        seismon_physics::movement::drop_to_floor(self, ent_id)
     }
 
     pub fn touch_triggers(&mut self, ent_id: Entity) -> Result<(), ServerError> {
