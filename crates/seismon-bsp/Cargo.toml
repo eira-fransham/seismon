@@ -64,6 +64,7 @@ strum = { version = "0.27", features = ["derive"] }
 atomicow = "1" # For dummy LoadContext hack, must stay the same version as Bevy's
 bytemuck = "1" # For special materials, must stay the same version as Bevy's
 parking_lot = "0.12"
+bitvec = "1.0"
 
 [dev-dependencies]
 # For tests

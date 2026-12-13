@@ -1,3 +1,5 @@
+//! Load Quake's palette (`.lmp`), picture (`.lmp`) and texture archive (`.wad`) files.
+
 use std::{
     borrow::Cow,
     fmt,
@@ -5,6 +7,7 @@ use std::{
     iter,
 };
 
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::{
     asset::{
         AssetLoader, AssetPath, AsyncReadExt as _, LoadContext, LoadedAsset, RenderAssetUsages,
@@ -14,12 +17,11 @@ use bevy::{
 };
 use futures::{AsyncRead, AsyncSeekExt};
 use futures_byteorder::{AsyncReadBytes, LittleEndian};
-use num::FromPrimitive as _;
 use num_derive::FromPrimitive;
-use seismon_utils::QString;
+use num_traits::FromPrimitive as _;
+use seismon_qstr::QString;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
-use wgpu::{Extent3d, TextureDimension};
 
 // see definition of lumpinfo_t:
 // https://github.com/id-Software/Quake/blob/master/WinQuake/wad.h#L54-L63
@@ -189,7 +191,7 @@ where
         Extent3d { width: qpic.width(), height: qpic.height(), depth_or_array_layers: 1 },
         TextureDimension::D2,
         data,
-        wgpu::TextureFormat::Rgba8UnormSrgb,
+        TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     ))
 }
@@ -557,7 +559,7 @@ impl LumpHeader {
 
         let mut name_bytes = [0u8; 16];
         reader.read_exact(&mut name_bytes).await?;
-        let name = seismon_utils::read_cstring(&mut BufReader::new(Cursor::new(name_bytes)))?;
+        let name = seismon_qstr::read_cstring(&mut BufReader::new(Cursor::new(name_bytes)))?;
 
         Ok(Self { offset, size_on_disk, size, type_, compression, pad, name })
     }

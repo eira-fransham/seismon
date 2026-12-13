@@ -8,6 +8,7 @@ use bevy_image::Image;
 use bevy_log::{debug, warn};
 use bevy_math::Vec3;
 use bevy_mesh::Mesh;
+use bevy_mod_mdl::model::SyncType;
 use bevy_reflect::Reflect;
 use bevy_shape::Rectangle;
 use bevy_tasks::ConditionalSendFuture;
@@ -18,7 +19,6 @@ use futures_byteorder::{AsyncReadBytes, LittleEndian};
 use num::FromPrimitive;
 use num_derive::FromPrimitive;
 use qbsp::Palette;
-use seismon_utils::model::SyncType;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
@@ -346,9 +346,7 @@ where
             let mut durations = Vec::with_capacity(subframe_count.min(MAX_PREALLOC));
 
             for _ in 0..subframe_count {
-                durations.push(seismon_utils::duration_from_f32(
-                    reader.read_f32::<LittleEndian>().await?,
-                ));
+                durations.push(duration_from_f32(reader.read_f32::<LittleEndian>().await?));
             }
 
             let mut subframes = Vec::with_capacity(subframe_count.min(MAX_PREALLOC));
@@ -362,6 +360,11 @@ where
     }
 
     Ok(RawSprite { kind, max_width, max_height, radius, frames })
+}
+
+/// Converts seconds to a [`Duration`], saturating instead of panicking on negative or NaN input.
+fn duration_from_f32(f: f32) -> Duration {
+    Duration::from_micros((f * 1_000_000.) as u64)
 }
 
 #[cfg(test)]

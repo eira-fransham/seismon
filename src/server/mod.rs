@@ -2382,7 +2382,7 @@ pub mod systems {
             for sound in &level.sounds {
                 let hearable = !cull_sounds
                     || !sound.cull
-                    || crate::common::world::vis::Vis::hearable(&sound.audible, &audible);
+                    || seismon_bsp::bsp::vis::Vis::hearable(&sound.audible, &audible);
                 if hearable {
                     crate::perf_count!(SERVER_SOUNDS);
                     packet.push(sound.cmd.clone());

@@ -13,7 +13,7 @@ bevy.workspace = true
 # Bevy's derive macros don't see target-specific dependencies on `bevy`, and fall back to this.
 bevy_ecs.workspace = true
 bevy_mod_atlas_text.workspace = true
-seismon-utils.workspace = true
+seismon-qstr.workspace = true
 serde.workspace = true
 serde_json = "1.0"
 snafu.workspace = true

@@ -34,7 +34,7 @@ use bevy::{
     window::PresentMode,
 };
 use bevy_mod_atlas_text::{AtlasText, AtlasTextPlugin, gold_text, grid_layout};
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use self::install::{DownloadError, LatestRelease, Progress, find_latest, install};
 

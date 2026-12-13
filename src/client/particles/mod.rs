@@ -29,6 +29,7 @@ pub mod trails;
 use arrayvec::ArrayVec;
 use bevy::prelude::*;
 use bevy_hanabi::prelude::*;
+use bevy_mod_wad::{DEFAULT_PALETTE_PATH, Palette};
 
 use self::effects::{
     PROP_COLOR_BASE, PROP_COLOR_LEN, PROP_COLOR_START, PROP_DIRECTION, PROP_PIXEL_SCALE,
@@ -36,10 +37,7 @@ use self::effects::{
 };
 use crate::{
     client::{Connection, WorldCameraFilter},
-    common::{
-        net::{PointEntityKind, TempEntity},
-        wad::{DEFAULT_PALETTE_PATH, Palette},
-    },
+    common::net::{PointEntityKind, TempEntity},
 };
 
 /// A particle effect to spawn, from a server message.

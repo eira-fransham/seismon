@@ -6,7 +6,6 @@ pub mod perf;
 pub mod qc;
 pub mod script;
 pub mod shared_asset;
-pub mod wad;
 pub mod world;
 
 use bevy::prelude::*;

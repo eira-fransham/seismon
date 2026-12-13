@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bevy_math::Vec3;
 use seismon_net::*;
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use crate::*;
 

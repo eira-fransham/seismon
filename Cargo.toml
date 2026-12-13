@@ -27,12 +27,14 @@ pkg-fmt = "zip"
 [workspace]
 members = [
     "crates/seismon-utils",
+    "crates/seismon-qstr",
     "crates/seismon-net",
     "crates/seismon-net-nq",
     "crates/lined",
     "crates/bevy_mod_mdl",
     "crates/bevy_mod_pakfile",
     "crates/bevy_mod_spr",
+    "crates/bevy_mod_wad",
     "crates/bevy_mod_commands",
     "crates/bevy_mod_atlas_text",
     "crates/seismon-lq-downloader",
@@ -48,10 +50,12 @@ repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
 seismon-utils = { version = "0.4.0", path = "crates/seismon-utils" }
+seismon-qstr = { version = "0.5.0-pre-1", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
 bevy_mod_mdl = { version = "0.1.0", path = "crates/bevy_mod_mdl" }
 bevy_mod_spr = { version = "0.1.0", path = "crates/bevy_mod_spr" }
+bevy_mod_wad = { version = "0.1.0", path = "crates/bevy_mod_wad" }
 bevy_mod_pakfile = { version = "0.2.0", path = "crates/bevy_mod_pakfile" }
 bevy_mod_commands = { version = "0.1.0", path = "crates/bevy_mod_commands" }
 bevy_mod_atlas_text = { version = "0.1.0", path = "crates/bevy_mod_atlas_text" }
@@ -123,6 +127,7 @@ seismon-net-nq.workspace = true
 seismon-bsp.workspace = true
 bevy_mod_mdl.workspace = true
 bevy_mod_spr.workspace = true
+bevy_mod_wad.workspace = true
 bevy_mod_pakfile.workspace = true
 bevy_mod_commands.workspace = true
 bevy_mod_atlas_text.workspace = true

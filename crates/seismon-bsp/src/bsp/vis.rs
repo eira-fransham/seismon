@@ -281,7 +281,7 @@ mod tests {
     }
 
     fn lq_e0m1() -> Vis {
-        load("crates/seismon-bsp/assets/maps/librequake/lq_e0m1.bsp")
+        load("assets/maps/librequake/lq_e0m1.bsp")
     }
 
     fn leaf_centre(vis: &Vis, leaf: usize) -> Vec3 {

@@ -1,13 +1,10 @@
 use std::{io, time::Duration};
 
+use crate::model::{ModelFlags, SyncType};
 use bevy_transform::components::Transform;
 use futures::AsyncReadExt;
 use futures_byteorder::{AsyncReadBytes, LittleEndian};
 use num_traits::FromPrimitive as _;
-use seismon_utils::{
-    model::{ModelFlags, SyncType},
-    read_f32_3_async,
-};
 
 use bevy_log as log;
 use bevy_math::{UVec2, Vec2, Vec3};
@@ -695,7 +692,7 @@ fn interval_durations(intervals: &[f32]) -> Vec<Duration> {
     intervals
         .iter()
         .map(|&end| {
-            let end = seismon_utils::duration_from_f32(end.max(0.));
+            let end = duration_from_f32(end.max(0.));
             let duration = end.saturating_sub(start);
             start = start.max(end);
             duration
@@ -712,6 +709,23 @@ where
         reader.read_u8().await? as f32,
         reader.read_u8().await? as f32,
     ))
+}
+
+/// Converts seconds to a [`Duration`], saturating instead of panicking on negative or NaN input.
+fn duration_from_f32(f: f32) -> Duration {
+    Duration::from_micros((f * 1_000_000.) as u64)
+}
+
+/// Reads a `[f32; 3]` in little-endian byte order.
+async fn read_f32_3_async<R>(reader: &mut AsyncReadBytes<'_, R>) -> io::Result<[f32; 3]>
+where
+    R: AsyncReadExt + Unpin,
+{
+    Ok([
+        reader.read_f32::<LittleEndian>().await?,
+        reader.read_f32::<LittleEndian>().await?,
+        reader.read_f32::<LittleEndian>().await?,
+    ])
 }
 
 #[cfg(test)]

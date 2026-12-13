@@ -70,7 +70,6 @@ use crate::{
             ServerMessage, ServerPayload, SignOnStage,
             connect::{CONNECT_PROTOCOL_VERSION, ConnectSocket, Request, Response},
         },
-        wad::{Palette, PaletteLoader, QPicLoader, Wad, WadLoader},
     },
 };
 
@@ -91,6 +90,7 @@ use bevy_mod_commands::{
     AsCName, CName, Cmd, CmdTextBuffer, CommandsSystems, ConsoleError, CvarCache,
     CvarCacheExt as _, PendingCommands, RunCmd,
 };
+use bevy_mod_wad::{Palette, PaletteLoader, QPicLoader, Wad, WadLoader};
 use input::InputFocus;
 use menu::Menu;
 use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};

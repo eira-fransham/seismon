@@ -1,3 +1,5 @@
+//! Model flags and animation sync types shared by MDL and SPR models.
+
 use bitflags::bitflags;
 use num_derive::FromPrimitive;
 
