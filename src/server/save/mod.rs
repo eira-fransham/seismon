@@ -54,7 +54,7 @@ use moonshine_save::{
     load::{LoadInput, LoadWorld, TriggerLoad as _, load_on},
     save::{SaveOutput, SaveWorld, Saved, TriggerSave as _, save_on},
 };
-use seismon_utils::QString;
+use seismon_qstr::QString;
 use serde::{Deserialize, Serialize, de::DeserializeSeed as _};
 use snafu::Snafu;
 

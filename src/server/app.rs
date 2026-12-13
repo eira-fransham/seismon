@@ -276,7 +276,7 @@ fn run_server_thread(
     let mut link = ServerLink::default();
     loop {
         // Handle every message that has arrived, so that the update sees them all.
-        let drain_span = crate::perf_enter!("server_thread_drain");
+        let drain_span = seismon_core::perf_enter!("server_thread_drain");
         loop {
             match from_host.try_recv() {
                 Ok(msgs) => ServerLink::incoming(sub_app.world_mut(), msgs),
@@ -289,12 +289,12 @@ fn run_server_thread(
 
         let updated_at = Instant::now();
         {
-            crate::perf_span!("server_thread_update");
+            seismon_core::perf_span!("server_thread_update");
             sub_app.update();
         }
 
         {
-            crate::perf_span!("server_thread_send");
+            seismon_core::perf_span!("server_thread_send");
             let msgs = link.outgoing(sub_app.world());
             if !msgs.is_empty() && to_host.send(msgs).is_err() {
                 return;
@@ -303,7 +303,7 @@ fn run_server_thread(
 
         // Measured from the start of the update, which is when the clock last read the time.
         let next_tick = updated_at + sub_app.world().resource::<ServerClock>().until_next_tick();
-        crate::perf_span!("server_thread_sleep");
+        seismon_core::perf_span!("server_thread_sleep");
         while Instant::now() < next_tick {
             match from_host.recv_deadline(next_tick) {
                 Ok(msgs) => ServerLink::incoming(sub_app.world_mut(), msgs),

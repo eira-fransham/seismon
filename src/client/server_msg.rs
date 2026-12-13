@@ -3,7 +3,7 @@
 
 use bevy::ecs::{entity_disabling::Disabled, system::SystemParam};
 use bevy_mod_mdl::MdlSettings;
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use crate::client::{
     ClientRoot,

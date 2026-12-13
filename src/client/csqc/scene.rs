@@ -12,7 +12,8 @@ use bevy::{
     window::PrimaryWindow,
 };
 use bevy_seedling::spatial::SpatialListener3D;
-use seismon_utils::{QAngles, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_net::QAngles;
 
 use super::{Csqc, CsqcMode};
 use crate::{

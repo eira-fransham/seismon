@@ -29,7 +29,8 @@ use bevy::{
     time::{Real, Time},
     ui::{Display, JustifyContent, Node, PositionType, UiRect, Val, widget::ImageNode},
 };
-use seismon_utils::{QStr, QString, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_qstr::{QStr, QString};
 
 use crate::{
     client::{

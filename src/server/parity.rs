@@ -104,7 +104,7 @@ pub fn snapshot(world: &World) -> Option<Snapshot> {
         edicts.push((u16::MAX - 1, debug_globals(world, tables)));
     }
 
-    Some(Snapshot { time: seismon_utils::duration_to_f32(level.time), edicts })
+    Some(Snapshot { time: seismon_core::utils::duration_to_f32(level.time), edicts })
 }
 
 /// The path of the current level's map (e.g. `maps/start.bsp`), if there is one.

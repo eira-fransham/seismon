@@ -44,7 +44,9 @@ use bevy_seedling::sample::AudioSample;
 use bitvec::vec::BitVec;
 use hashbrown::{HashMap, hash_map::Entry};
 use seismon_bsp::bsp::Bsp;
-use seismon_utils::{QAngles, QString, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_net::QAngles;
+use seismon_qstr::QString;
 
 /// The baseline state of a server entity, as sent by `SpawnBaseline`. Entity updates are diffs
 /// against this, not against the previously-received state: a field missing from an update means
@@ -324,8 +326,8 @@ impl ClientState {
     /// Calls `disable` for each entity which hasn't been marked alive since the last call and
     /// isn't disabled already, and starts a new frame.
     pub fn disable_dead_entities(&mut self, disable: impl FnMut(Entity)) {
-        crate::perf_span!("disable_dead_entities");
-        crate::perf_count!(CLIENT_DEAD_ENTITY_SCANS);
+        seismon_core::perf_span!("disable_dead_entities");
+        seismon_core::perf_count!(CLIENT_DEAD_ENTITY_SCANS);
         disable_dead(
             &self.server_entity_to_client_entity,
             self.view,
@@ -736,9 +738,9 @@ impl ClientState {
             return;
         };
 
-        crate::perf_span!("apply_entity_updates", count = updates.len());
-        crate::perf_count!(CLIENT_UPDATE_BATCHES);
-        crate::perf_count!(CLIENT_ENTITY_UPDATES, updates.len());
+        seismon_core::perf_span!("apply_entity_updates", count = updates.len());
+        seismon_core::perf_count!(CLIENT_UPDATE_BATCHES);
+        seismon_core::perf_count!(CLIENT_ENTITY_UPDATES, updates.len());
         for update in updates {
             state.update_entity(update, msg_time, &mut commands, &mut existing_entities);
         }
@@ -804,7 +806,7 @@ impl ClientState {
                     .as_ref()
                     .is_some_and(|m| m.frame == new_settings.frame && m.skin == new_settings.skin)
             {
-                crate::perf_count!(CLIENT_ENTITY_UPDATES_UNCHANGED);
+                seismon_core::perf_count!(CLIENT_ENTITY_UPDATES_UNCHANGED);
             }
 
             if let Some(mut mdl) = mdl {

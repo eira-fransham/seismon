@@ -7926,10 +7926,11 @@ dependencies = [
  "rand 0.9.5",
  "ron",
  "seismon-bsp",
+ "seismon-core",
  "seismon-lq-downloader",
  "seismon-net",
  "seismon-net-nq",
- "seismon-utils",
+ "seismon-qstr",
  "serde",
  "serde_json",
  "sha1",
@@ -7976,6 +7977,45 @@ dependencies = [
  "strum 0.27.2",
  "thiserror 2.0.21",
  "wgpu-types",
+]
+
+[[package]]
+name = "seismon-core"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "bevy_mod_mdl",
+ "bevy_qcvm_scripting",
+ "bitflags 2.13.2",
+ "byteorder",
+ "chrono",
+ "clap",
+ "dashmap 6.2.1",
+ "event-listener",
+ "futures",
+ "futures-byteorder",
+ "hashbrown 0.15.5",
+ "itertools 0.14.0",
+ "lined",
+ "md4",
+ "num",
+ "num-derive 0.4.2",
+ "num-traits",
+ "parking_lot",
+ "qbsp",
+ "qcvm-defs-csqc",
+ "qcvm-defs-quake1",
+ "seismon-bsp",
+ "seismon-net",
+ "seismon-net-nq",
+ "seismon-qstr",
+ "serde",
+ "sha1",
+ "sha2",
+ "snafu",
 ]
 
 [[package]]
@@ -8036,19 +8076,6 @@ dependencies = [
  "byteorder",
  "futures",
  "futures-byteorder",
-]
-
-[[package]]
-name = "seismon-utils"
-version = "0.4.1"
-dependencies = [
- "arrayvec",
- "bevy_mod_mdl",
- "byteorder",
- "futures",
- "futures-byteorder",
- "seismon-net",
- "seismon-qstr",
 ]
 
 [[package]]

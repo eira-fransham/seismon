@@ -144,8 +144,8 @@ pub fn run_server_ticks(world: &mut World) {
 
     let mut n = 0u32;
     while world.resource_mut::<ServerClock>().expend() {
-        crate::perf_span!("server_tick", n);
-        crate::perf_count!(SERVER_TICKS);
+        seismon_core::perf_span!("server_tick", n);
+        seismon_core::perf_count!(SERVER_TICKS);
         #[cfg(feature = "trace-tracy")]
         if let Some(client) = tracy_client::Client::running() {
             client.secondary_frame_mark(tracy_client::frame_name!("server tick"));
@@ -153,11 +153,11 @@ pub fn run_server_ticks(world: &mut World) {
         n += 1;
 
         {
-            crate::perf_span!("server_pre_tick");
+            seismon_core::perf_span!("server_pre_tick");
             world.run_schedule(ServerPreTick);
         }
         {
-            crate::perf_span!("server_tick_schedule");
+            seismon_core::perf_span!("server_tick_schedule");
             world.run_schedule(ServerTick);
         }
     }

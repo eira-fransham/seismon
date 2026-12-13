@@ -15,7 +15,7 @@ use bevy_qcvm_scripting::{
 };
 use byteorder::{LittleEndian, WriteBytesExt as _};
 use num::FromPrimitive as _;
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use crate::{
     common::net::{EntityState, NetProtocol, ServerCmd, ServerMessageBuf},

@@ -23,7 +23,7 @@ use bevy::{
     window::{PrimaryWindow, Window},
 };
 use bevy_mod_commands::{CommandsSystems, ConsoleError, CvarAccessors, CvarValue, Registry};
-use seismon_utils::write_if_neq;
+use seismon_core::write_if_neq;
 
 use crate::client::{
     ClientRoot,

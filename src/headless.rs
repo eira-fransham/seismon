@@ -10,7 +10,7 @@ use bevy::{prelude::*, time::TimeUpdateStrategy};
 use bevy_mod_commands::{Cmd, RunCmd};
 use bevy_mod_pakfile::PakfilePlugin;
 use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 use crate::{
     common::net::{

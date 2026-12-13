@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use crate::{
     client::csqc::draw::{CsqcDrawList, CsqcPics, DrawCmd, PicState, pic_handle, pic_state},

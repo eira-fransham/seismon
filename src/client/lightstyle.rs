@@ -18,7 +18,7 @@ use seismon_bsp::{
     bsp::lighting::{LightingAnimator, LightingAnimators, MAX_LIGHTMAP_FRAMES},
     prelude::LightmapStyle,
 };
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use super::Connection;
 

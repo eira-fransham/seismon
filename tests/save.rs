@@ -13,7 +13,7 @@ use seismon::{
     common::net::{ButtonFlags, ClientCmd, ServerCmd, ServerMessage},
     server::parity,
 };
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 mod common;
 

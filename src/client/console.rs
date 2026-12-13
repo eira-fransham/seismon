@@ -12,7 +12,7 @@ use std::{
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_mod_commands::{Cmd, CommandOutput, CvarCache, CvarCacheExt as _, OutputType, Registry};
-use seismon_utils::{QStr, QString};
+use seismon_qstr::{QStr, QString};
 use serde::Deserialize;
 
 use crate::{

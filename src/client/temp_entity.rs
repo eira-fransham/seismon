@@ -11,7 +11,7 @@ use bevy::{
 };
 use bevy_seedling::prelude::AudioSample;
 use rand::Rng;
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 use crate::{
     client::{

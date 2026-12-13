@@ -5,7 +5,8 @@ use bevy::{
     prelude::*,
 };
 use bevy_mod_commands::{CvarCache, CvarCacheExt as _, Registry};
-use seismon_utils::{QString, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_qstr::QString;
 use serde::Deserialize;
 
 use crate::client::{

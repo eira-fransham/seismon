@@ -26,7 +26,7 @@ pkg-fmt = "zip"
 
 [workspace]
 members = [
-    "crates/seismon-utils",
+    "crates/seismon-core",
     "crates/seismon-qstr",
     "crates/seismon-net",
     "crates/seismon-net-nq",
@@ -49,7 +49,7 @@ license = "GPL-2.0"
 repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
-seismon-utils = { version = "0.4.0", path = "crates/seismon-utils" }
+seismon-core = { version = "0.5.0-pre-1", path = "crates/seismon-core" }
 seismon-qstr = { version = "0.5.0-pre-1", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
@@ -119,9 +119,45 @@ unicode-width = "0.2"
 qbsp = { version = "0.17", features = ["bevy_reflect", "serde"] }
 ron = "0.12"
 
+# Used by the engine crates.
+chrono = { version = "0.4", default-features = false, features = [
+    "clock",
+    "std",
+] }
+md4 = "0.10"
+sha1 = "0.10"
+sha2 = "0.10"
+bevy_seedling = { version = "0.9", features = ["effects"] }
+bevy-inspector-egui = "0.38"
+bitvec = "1.0"
+bumpalo = "3.4"
+bytemuck = "1.14"
+crossbeam-channel = "0.5"
+dashmap = "6.2"
+event-listener = "5.4"
+hi_sparse_bitset = { version = "0.10", features = ["simd"] }
+image = "0.25"
+imstr = "0.2"
+indexmap = "2.9"
+rand = { version = "0.9", features = ["thread_rng"] }
+slab = "0.4"
+smol_str = "0.2"
+strum = "0.26"
+strum_macros = "0.26"
+uuid = "1.12"
+bevy_qcvm_scripting = { version = "0.1", features = ["jit"] }
+parking_lot = "0.12"
+qcvm-defs-quake1 = "0.6"
+qcvm-defs-csqc = "0.6"
+wgpu = { version = "30.0", features = ["spirv", "vulkan-portability"] }
+tracing = "^0.1"
+tracy-client = { version = "0.19", default-features = false }
+directories = "6.0"
+
 [dependencies]
 anyhow.workspace = true
-seismon-utils.workspace = true
+seismon-core.workspace = true
+seismon-qstr.workspace = true
 seismon-net.workspace = true
 seismon-net-nq.workspace = true
 seismon-bsp.workspace = true
@@ -157,42 +193,39 @@ snafu.workspace = true
 qbsp = { workspace = true, features = ["bevy_reflect", "serde"] }
 
 arrayvec.workspace = true
-chrono = { version = "0.4", default-features = false, features = [
-    "clock",
-    "std",
-] }
-md4 = "0.10"
-sha1 = "0.10"
-sha2 = "0.10"
-bevy_seedling = { version = "0.9", features = ["effects"] }
-bevy-inspector-egui = { version = "0.38", optional = true }
-bitvec = "1.0"
-bumpalo = "3.4"
-bytemuck = "1.14"
-crossbeam-channel = "0.5"
-dashmap = "6.2"
-event-listener = "5.4"
-hi_sparse_bitset = { version = "0.10", features = ["simd"] }
-image = "0.25"
-imstr = "0.2"
-indexmap = "2.9"
-rand = { version = "0.9", features = ["thread_rng"] }
-slab = "0.4"
-smol_str = "0.2"
-strum = "0.26"
-strum_macros = "0.26"
-uuid = "1.12"
-bevy_qcvm_scripting = { version = "0.1", features = ["jit"] }
-parking_lot = "0.12"
-qcvm-defs-quake1 = "0.6"
-qcvm-defs-csqc = "0.6"
-wgpu = { version = "30.0", features = ["spirv", "vulkan-portability"] }
+chrono.workspace = true
+md4.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+bevy_seedling.workspace = true
+bevy-inspector-egui = { workspace = true, optional = true }
+bitvec.workspace = true
+bumpalo.workspace = true
+bytemuck.workspace = true
+crossbeam-channel.workspace = true
+dashmap.workspace = true
+event-listener.workspace = true
+hi_sparse_bitset.workspace = true
+image.workspace = true
+imstr.workspace = true
+indexmap.workspace = true
+rand.workspace = true
+slab.workspace = true
+smol_str.workspace = true
+strum.workspace = true
+strum_macros.workspace = true
+uuid.workspace = true
+bevy_qcvm_scripting.workspace = true
+parking_lot.workspace = true
+qcvm-defs-quake1.workspace = true
+qcvm-defs-csqc.workspace = true
+wgpu.workspace = true
 
-tracing = { version = "^0.1", optional = true }
-tracy-client = { version = "0.19", optional = true, default-features = false }
+tracing = { workspace = true, optional = true }
+tracy-client = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-directories = { version = "6.0", optional = true }
+directories = { workspace = true, optional = true }
 seismon-lq-downloader = { workspace = true, optional = true }
 
 [features]
@@ -210,7 +243,7 @@ tracing-disabled = ["dep:tracing", "tracing/max_level_off"]
 #
 # Seismon's own spans (`perf_span!`) and Bevy's per-system spans. Not for measuring frame times,
 # as the spans have a cost.
-trace = ["bevy/trace"]
+trace = ["bevy/trace", "seismon-core/trace"]
 # Streams spans to a Tracy profiler (0.15) or `tracy-capture`.
 trace-tracy = ["trace", "bevy/trace_tracy", "dep:tracy-client"]
 # Also records every allocation in Tracy. Slow.
@@ -218,7 +251,7 @@ trace-tracy-memory = ["trace-tracy", "bevy/trace_tracy_memory"]
 # Writes spans to a `trace-*.json` file, for `chrome://tracing` or Perfetto.
 trace-chrome = ["trace", "bevy/trace_chrome"]
 # Counts events such as QuakeC calls and entity updates, as `seismon/...` diagnostics.
-perf-counters = []
+perf-counters = ["seismon-core/perf-counters"]
 
 [profile.release]
 strip = "symbols"

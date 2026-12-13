@@ -22,7 +22,7 @@ use bevy::{
 };
 use bevy_mod_commands::{CvarCache, Registry};
 use seismon_bsp::bsp::Bsp;
-use seismon_utils::write_if_neq;
+use seismon_core::write_if_neq;
 use serde::Deserialize;
 
 use crate::{

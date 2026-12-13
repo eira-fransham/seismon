@@ -39,7 +39,8 @@ use bevy::{
     },
 };
 use bevy_mod_commands::{CvarCache, CvarCacheExt as _, Registry};
-use seismon_utils::{QStr, QString, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_qstr::{QStr, QString};
 use serde::Deserialize;
 
 use crate::{

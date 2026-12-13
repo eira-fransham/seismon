@@ -64,7 +64,9 @@ use seismon_bsp::bsp::Bsp;
 
 use crate::common::shared_asset::{Shared, SharedAssetPlugin};
 use hashbrown::HashMap;
-use seismon_utils::{QAngles, QString, duration_to_f32};
+use seismon_core::utils::duration_to_f32;
+use seismon_net::QAngles;
+use seismon_qstr::QString;
 use serde::{Deserialize, de::DeserializeOwned};
 use snafu::{Backtrace, Report};
 
@@ -2019,7 +2021,7 @@ pub mod systems {
 
         let send_diff = match world.resource::<Session>().state {
             SessionState::Active => {
-                crate::perf_span!("physics");
+                seismon_core::perf_span!("physics");
                 let clients = active_client_entities(world);
                 let delta = world.resource::<clock::ServerClock>().tick();
                 match ServerCtx::new(world).physics(&clients, delta) {
@@ -2064,8 +2066,8 @@ pub mod systems {
         }
 
         for (client_id, client) in clients {
-            crate::perf_span!("snapshot", client_id);
-            crate::perf_count!(SERVER_SNAPSHOTS);
+            seismon_core::perf_span!("snapshot", client_id);
+            seismon_core::perf_count!(SERVER_SNAPSHOTS);
             // The set is swapped with the spare one while it's updated, and swapped back once
             // the client has been written to.
             let client_entity = {
@@ -2088,9 +2090,9 @@ pub mod systems {
 
             packet.push(ServerCmd::Time { time: duration_to_f32(ctx.time()) });
 
-            let baselines_span = crate::perf_enter!("baselines");
+            let baselines_span = seismon_core::perf_enter!("baselines");
             entity_cache.clear();
-            crate::perf_count!(SERVER_EDICT_SCANS);
+            seismon_core::perf_count!(SERVER_EDICT_SCANS);
             entity_cache.extend(
                 ctx.edicts().iter().filter(|(edict, _)| !sent_baseline.contains(*edict as usize)),
             );
@@ -2102,7 +2104,7 @@ pub mod systems {
                 if ctx.is_networked(entity)
                     && let Some(state) = ctx.entity_state(entity)
                 {
-                    crate::perf_count!(SERVER_BASELINES);
+                    seismon_core::perf_count!(SERVER_BASELINES);
                     packet.push(state.spawn_baseline(edict as _));
                     // TODO: This is leftover from when we had `new_entities`, we need to
                     // reimplement it properly since this will break if we have multiple clients.
@@ -2115,7 +2117,7 @@ pub mod systems {
 
             drop(baselines_span);
 
-            let fast_updates_span = crate::perf_enter!("fast_updates");
+            let fast_updates_span = seismon_core::perf_enter!("fast_updates");
 
             // Like `SV_WriteEntitiesToClient`, only entities in the PVS around the client's eye
             // are sent. Clients (including vanilla ones) hide entities that weren't in a frame,
@@ -2131,7 +2133,7 @@ pub mod systems {
             };
 
             // Skip world entity
-            crate::perf_count!(SERVER_EDICT_SCANS);
+            seismon_core::perf_count!(SERVER_EDICT_SCANS);
             entity_cache.extend(ctx.edicts().range(1..));
             for (edict, entity) in entity_cache.drain(..) {
                 // Never send an update for an entity the client has no baseline for.
@@ -2167,7 +2169,7 @@ pub mod systems {
 
                 // We send a `FastUpdate` even if the update is empty, as the client hides any
                 // entity that isn't in a frame.
-                crate::perf_count!(SERVER_FAST_UPDATES);
+                seismon_core::perf_count!(SERVER_FAST_UPDATES);
                 packet.push(ServerCmd::FastUpdate(update));
             }
             drop(fast_updates_span);
@@ -2180,9 +2182,9 @@ pub mod systems {
 
             // We add broadcast packets at the end to ensure that entities can spawn before
             // broadcasted events related to those entities
-            crate::perf_span!("broadcast_and_sounds");
+            seismon_core::perf_span!("broadcast_and_sounds");
             let level = ctx.level();
-            crate::perf_count!(SERVER_BROADCAST_CMDS, level.broadcast.len());
+            seismon_core::perf_count!(SERVER_BROADCAST_CMDS, level.broadcast.len());
             packet.append(&level.broadcast);
 
             // The listener's audible set is only needed if a sound might be culled. If the
@@ -2201,7 +2203,7 @@ pub mod systems {
                     || !sound.cull
                     || seismon_bsp::bsp::vis::Vis::hearable(&sound.audible, &audible);
                 if hearable {
-                    crate::perf_count!(SERVER_SOUNDS);
+                    seismon_core::perf_count!(SERVER_SOUNDS);
                     packet.push(sound.cmd.clone());
                 }
             }
@@ -2212,14 +2214,14 @@ pub mod systems {
                 std::mem::swap(&mut active.sent_baseline, &mut *spare_baseline);
             }
 
-            crate::perf_count!(SERVER_SNAPSHOT_CMDS, packet.len());
+            seismon_core::perf_count!(SERVER_SNAPSHOT_CMDS, packet.len());
             let payload = {
-                crate::perf_span!("payload");
+                seismon_core::perf_span!("payload");
                 server_payload(world, server, packet)
             };
             #[cfg(feature = "perf-counters")]
             if let ServerPayload::Encoded(bytes) = &payload {
-                crate::perf_count!(SERVER_PAYLOAD_BYTES, bytes.len());
+                seismon_core::perf_count!(SERVER_PAYLOAD_BYTES, bytes.len());
             }
             world.write_message(ServerMessage {
                 client_id,

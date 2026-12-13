@@ -10,7 +10,8 @@ use bevy::{
     tasks::ConditionalSendFuture,
 };
 use futures_byteorder::{AsyncReadBytes, LittleEndian};
-use seismon_utils::{QAngles, read_f32_3_async};
+use seismon_core::utils::read_f32_3_async;
+use seismon_net::QAngles;
 use snafu::Snafu;
 
 /// An error returned by a demo server.

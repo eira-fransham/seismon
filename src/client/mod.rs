@@ -94,7 +94,8 @@ use bevy_mod_wad::{Palette, PaletteLoader, QPicLoader, Wad, WadLoader};
 use input::InputFocus;
 use menu::Menu;
 use seismon_bsp::{BspLoaderPlugins, config::BspLoaderConfig};
-use seismon_utils::{QAngles, QString};
+use seismon_net::QAngles;
+use seismon_qstr::QString;
 use serde::Deserialize;
 use snafu::Snafu;
 use sound::SoundError;
@@ -1731,21 +1732,21 @@ mod systems {
             // Collect the server's messages every frame, even while fast-forwarding, because they
             // only live for a short while.
             if let ConnectionTarget::Server { reader, pending, decoder, .. } = &mut conn.target {
-                crate::perf_span!("decode_server_messages");
+                seismon_core::perf_span!("decode_server_messages");
                 for ServerMessage { client_id, payload, .. } in reader.read(&server_events) {
                     // TODO: Actually use correct client id
                     if *client_id == 0 {
-                        crate::perf_count!(CLIENT_MESSAGES);
+                        seismon_core::perf_count!(CLIENT_MESSAGES);
                         #[cfg(feature = "perf-counters")]
                         let before = pending.len();
                         payload.decode_into(decoder, pending);
                         #[cfg(feature = "perf-counters")]
                         {
                             let decoded = pending.len() - before;
-                            crate::perf_count!(CLIENT_SERVER_CMDS, decoded);
+                            seismon_core::perf_count!(CLIENT_SERVER_CMDS, decoded);
                             // Structured payloads are cloned out of the shared message.
                             if matches!(payload, ServerPayload::Structured { .. }) {
-                                crate::perf_count!(CLIENT_CMD_CLONES, decoded);
+                                seismon_core::perf_count!(CLIENT_CMD_CLONES, decoded);
                             }
                         }
                     }
@@ -1794,8 +1795,8 @@ mod systems {
                 ($cmd_name:expr) => {{ debug!("TODO: {}", $cmd_name) }};
             }
 
-            crate::perf_span!("execute_server_cmds", count = server_cmds.len());
-            crate::perf_count!(CLIENT_CMD_CLONES, server_cmds.len());
+            seismon_core::perf_span!("execute_server_cmds", count = server_cmds.len());
+            seismon_core::perf_count!(CLIENT_CMD_CLONES, server_cmds.len());
             let mut server_cmds = server_cmds.read().cloned();
 
             let status = loop {

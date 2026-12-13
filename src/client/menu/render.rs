@@ -38,7 +38,8 @@ use bevy::{
 };
 use bevy_mod_commands::Registry;
 use bevy_seedling::prelude::AudioSample;
-use seismon_utils::{QStr, QString, write_if_neq};
+use seismon_core::write_if_neq;
+use seismon_qstr::{QStr, QString};
 
 use crate::client::{
     ClientRoot, Connection,

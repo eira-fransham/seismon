@@ -9,7 +9,7 @@ use bevy::{
     prelude::*,
 };
 use hashbrown::HashMap;
-use seismon_utils::UppercaseStr;
+use seismon_core::utils::UppercaseStr;
 use smol_str::SmolStr;
 use strum_macros::EnumIter;
 

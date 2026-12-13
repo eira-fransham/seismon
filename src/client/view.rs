@@ -5,7 +5,9 @@ use std::{f32::consts::PI, time::Duration};
 
 use bevy::{camera::visibility::RenderLayers, log::error, prelude::*};
 use bevy_mod_commands::{CvarCache, Registry};
-use seismon_utils::{QAngles, duration_to_f32, write_if_neq};
+use seismon_core::utils::duration_to_f32;
+use seismon_core::write_if_neq;
+use seismon_net::QAngles;
 use serde::Deserialize;
 
 use crate::{

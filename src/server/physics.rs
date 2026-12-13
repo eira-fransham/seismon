@@ -11,7 +11,7 @@ use std::{
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
 use hashbrown::HashMap;
-use seismon_utils::{duration_from_f32, duration_to_f32};
+use seismon_core::utils::{duration_from_f32, duration_to_f32};
 
 use crate::{
     common::{
@@ -144,8 +144,8 @@ impl ServerCtx<'_> {
         callbacks.nextthink = 0.0;
 
         // Call entity's think function.
-        crate::perf_count!(SERVER_THINKS);
-        crate::perf_span_detailed!("think");
+        seismon_core::perf_count!(SERVER_THINKS);
+        seismon_core::perf_span_detailed!("think");
         let think = callbacks.think.clone();
         let worldspawn = self.worldspawn();
         let mut globals = self.globals_mut();
@@ -348,7 +348,7 @@ impl ServerCtx<'_> {
         let mut ent_error_map = HashMap::<Entity, ServerError>::new();
 
         // Apply movement once per frame, before physics
-        let client_moves_span = crate::perf_enter!("client_moves");
+        let client_moves_span = seismon_core::perf_enter!("client_moves");
         for &entity_id in clients {
             let cmd = self.client_cmd(entity_id);
             if let Err(e) = self.client_think(entity_id, &cmd, frame_time) {
@@ -359,11 +359,11 @@ impl ServerCtx<'_> {
         drop(client_moves_span);
 
         {
-            crate::perf_span!("start_frame");
+            seismon_core::perf_span!("start_frame");
             self.start_frame()?;
         }
 
-        let physics_clients_span = crate::perf_enter!("physics_clients");
+        let physics_clients_span = seismon_core::perf_enter!("physics_clients");
         for &entity_id in clients {
             if let Err(e) = self.physics_client(entity_id, frame_time) {
                 ent_error_map.insert(entity_id, e);
@@ -373,8 +373,8 @@ impl ServerCtx<'_> {
 
         let max_clients = self.world.resource::<super::Session>().max_clients();
 
-        crate::perf_span!("physics_entities");
-        crate::perf_count!(SERVER_EDICT_SCANS);
+        seismon_core::perf_span!("physics_entities");
+        seismon_core::perf_count!(SERVER_EDICT_SCANS);
         for (edict, ent_id) in self.edicts().iter().collect::<Vec<_>>() {
             if self.globals().force_retouch != 0.0 {
                 // Force all entities to touch triggers, even if they didn't
@@ -844,8 +844,8 @@ impl ServerCtx<'_> {
             return Ok(());
         }
 
-        crate::perf_span!("move_push");
-        crate::perf_count!(SERVER_PUSHERS);
+        seismon_core::perf_span!("move_push");
+        seismon_core::perf_count!(SERVER_PUSHERS);
 
         let move_amt = velocity * move_time_f32;
 
@@ -997,7 +997,7 @@ impl ServerCtx<'_> {
             static TOUCHED_TRIGGERS_BUF: RefCell<Vec<Entity>> = Vec::new().into();
         }
 
-        crate::perf_span_detailed!("touch_triggers");
+        seismon_core::perf_span_detailed!("touch_triggers");
         let Some(area) = self.world.get::<qc::fields::AreaLink>(ent_id).map(|link| link.0) else {
             return Err(no_such_entity(ent_id));
         };

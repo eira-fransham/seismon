@@ -17,7 +17,7 @@ use bevy::{
 use bevy_qcvm_scripting::QcString;
 use hashbrown::HashSet;
 use qcvm_defs_csqc::entry_points;
-use seismon_utils::QString;
+use seismon_qstr::QString;
 
 use super::{Csqc, call_entry};
 use crate::{

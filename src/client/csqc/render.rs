@@ -15,7 +15,7 @@ use bevy::{
     world_serialization::{WorldAsset, WorldAssetRoot},
 };
 use bevy_mod_mdl::MdlSettings;
-use seismon_utils::QAngles;
+use seismon_net::QAngles;
 
 use super::{
     Csqc, CsqcMode, models,
