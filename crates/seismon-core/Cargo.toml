@@ -22,7 +22,6 @@ anyhow.workspace = true
 arrayvec.workspace = true
 bevy.workspace = true
 bevy_qcvm_scripting.workspace = true
-bitflags.workspace = true
 byteorder.workspace = true
 chrono.workspace = true
 clap.workspace = true
@@ -33,17 +32,16 @@ futures-byteorder.workspace = true
 hashbrown.workspace = true
 itertools.workspace = true
 md4.workspace = true
-num.workspace = true
-num-derive.workspace = true
-num-traits.workspace = true
 parking_lot.workspace = true
 qbsp.workspace = true
-qcvm-defs-csqc.workspace = true
-qcvm-defs-quake1.workspace = true
 serde.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 snafu.workspace = true
+
+[dev-dependencies]
+qcvm-defs-csqc.workspace = true
+qcvm-defs-quake1.workspace = true
 
 [features]
 # See the root crate's features. The `perf_*!` macros check these features in the crate that

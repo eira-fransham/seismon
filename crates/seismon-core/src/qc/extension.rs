@@ -114,7 +114,7 @@ impl<E: SeismonExtension, N: 'static> SeismonExtensionPlugin<E, N> {
     }
 
     /// Only applies the extension to owners (see [`ExtensionFilter`]) that match `F`, e.g.
-    /// [`ClientSide`](crate::client::ClientSide).
+    /// the client's `seismon_client::ClientSide`.
     pub fn filter<F: QueryFilter + 'static>(mut self) -> Self {
         self.filter = Some(ExtensionFilter::new::<F>());
         self

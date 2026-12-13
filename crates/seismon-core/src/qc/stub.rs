@@ -62,7 +62,7 @@ macro_rules! todo_builtin {
 }
 pub(crate) use todo_builtin;
 
-/// The error for calling a builtin that has only been stubbed out. Unlike [`todo_builtin`], this
+/// The error for calling a builtin that has only been stubbed out. Unlike `todo_builtin!`, this
 /// never panics: the VM that called it is expected to handle the error.
 #[macro_export]
 macro_rules! unimplemented_builtin {
