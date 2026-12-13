@@ -1,3 +1,5 @@
+use core::time::Duration;
+
 use bevy_asset::{Assets, Handle};
 use bevy_ecs::{
     component::Component,
@@ -6,7 +8,10 @@ use bevy_ecs::{
     resource::Resource,
     system::{Query, Res},
 };
-use bevy_open_vat::{asset::VatAnimationClip, data::VatAnimator};
+use bevy_open_vat::{
+    asset::VatAnimationClip,
+    blend::{VatPlayback, VatPlaybackItem},
+};
 use bevy_reflect::Reflect;
 use bevy_time::Time;
 
@@ -55,7 +60,9 @@ pub struct MdlFrameAnim {
 /// Steps through the poses of the current MDL frame, snapping or fading from pose to pose
 /// depending on [`MdlInterpolation`].
 ///
-/// The poses themselves are shown on the GPU by the entity's [`VatAnimator`].
+/// The poses themselves are shown on the GPU by the entity's
+/// [`VatAnimator`](bevy_open_vat::data::VatAnimator), and fades by its
+/// [`VatTransitions`](bevy_open_vat::blend::VatTransitions).
 // TODO: Link this up with `AnimationPlayer`?
 #[derive(Debug, Component, Reflect, Clone, Default)]
 #[reflect(Component)]
@@ -121,33 +128,24 @@ fn transition(
 }
 
 /// Shows `clip` immediately, dropping any fade in progress.
-fn snap(animator: &mut VatAnimator, clip: Handle<VatAnimationClip>, time: &Time) {
-    animator.clear_blend();
-    animator.play(clip, time);
+fn snap(playback: &mut VatPlaybackItem, clip: Handle<VatAnimationClip>, time: &Time) {
+    playback.play(clip, Duration::ZERO, time);
 }
 
 pub(crate) fn animate_mdl_poses(
-    mut entities: Query<(
-        &CalculatedMdlSettings,
-        &mut MdlAnimPlayer,
-        &mut VatAnimator,
-        Has<MdlNoLerp>,
-    )>,
+    mut entities: Query<(&CalculatedMdlSettings, &mut MdlAnimPlayer, VatPlayback, Has<MdlNoLerp>)>,
     mdls: Res<Assets<Mdl>>,
     interp: Res<MdlInterpolation>,
     time: Res<Time>,
 ) {
     let now = time.elapsed_secs_f64();
 
-    for (settings, mut player, mut animator, no_lerp) in &mut entities {
+    for (settings, mut player, mut playback, no_lerp) in &mut entities {
         let lerp = interp.enabled && !no_lerp;
-        if animator.blending() != lerp {
-            animator.set_blending(lerp);
-            if !lerp && let Some(target) = animator.blend_clip().cloned() {
-                // Finish a fade in progress, rather than leaving the model on the pose it was
-                // fading away from.
-                snap(&mut animator, target, &time);
-            }
+        if !lerp && playback.transitions.is_fading() {
+            // Finish a fade in progress. The animator already plays the clip being faded to.
+            let target = playback.animator.current_clip().clone();
+            snap(&mut playback, target, &time);
         }
 
         if !player.dirty && now < player.next_pose_time {
@@ -170,14 +168,10 @@ pub(crate) fn animate_mdl_poses(
 
         if player.dirty || new_pose != player.pose {
             match transition(lerp, player.shown, player.dirty, &interp, pose.duration_secs) {
-                Transition::Snap => snap(&mut animator, pose.clip.clone(), &time),
+                Transition::Snap => snap(&mut playback, pose.clip.clone(), &time),
+                // A fade that interrupts another starts from the pose on screen.
                 Transition::Fade(secs) => {
-                    // QBJ3 has smoother animation than the default 10FPS, so every
-                    // time it tried to change it would reset the blend amount to 0.
-                    if let Some(target) = animator.blend_clip().cloned() {
-                        snap(&mut animator, target, &time);
-                    }
-                    animator.crossfade_to(pose.clip.clone(), 0., secs, &time);
+                    playback.play(pose.clip.clone(), Duration::from_secs_f32(secs), &time);
                 }
             }
         }
@@ -194,6 +188,7 @@ mod tests {
     use std::time::Duration;
 
     use bevy_ecs::{entity::Entity, system::RunSystemOnce as _, world::World};
+    use bevy_open_vat::{blend::VatTransitions, data::VatAnimator};
     use bevy_transform::components::Transform;
 
     use super::*;
@@ -238,7 +233,6 @@ mod tests {
                 frames: vec![],
                 transform: Transform::default(),
                 textures: vec![],
-                materials: vec![],
                 frame_anims: vec![
                     frame(vec![pose(0, f64::INFINITY)]),
                     frame(vec![pose(1, f64::INFINITY)]),
@@ -282,17 +276,21 @@ mod tests {
             self.world.get::<VatAnimator>(self.entity).unwrap()
         }
 
-        fn blend_weight(&self) -> f32 {
-            self.animator().blend_weight(self.world.resource::<Time>())
+        fn transitions(&self) -> &VatTransitions {
+            self.world.get::<VatTransitions>(self.entity).unwrap()
+        }
+
+        /// The weight of the pose being faded out.
+        fn outgoing_weight(&self) -> f32 {
+            self.transitions().outgoing_weight(self.world.resource::<Time>())
         }
     }
 
     #[test]
     fn first_pose_snaps() {
         let f = Fixture::new();
-        assert!(f.animator().blending());
         assert_eq!(f.animator().current_clip(), &f.clips[0]);
-        assert_eq!(f.animator().blend_clip(), None);
+        assert!(!f.transitions().is_fading());
     }
 
     #[test]
@@ -301,14 +299,14 @@ mod tests {
         f.advance(1.);
         f.select_frame(1);
         f.run();
-        assert_eq!(f.animator().current_clip(), &f.clips[0]);
-        assert_eq!(f.animator().blend_clip(), Some(&f.clips[1]));
-        assert_eq!(f.blend_weight(), 0.);
+        assert_eq!(f.animator().current_clip(), &f.clips[1]);
+        assert_eq!(f.transitions().outgoing_clip(), Some(&f.clips[0]));
+        assert_eq!(f.outgoing_weight(), 1.);
 
         f.advance(0.05);
-        assert!((f.blend_weight() - 0.5).abs() < 1e-3, "{}", f.blend_weight());
+        assert!((f.outgoing_weight() - 0.5).abs() < 1e-3, "{}", f.outgoing_weight());
         f.advance(0.05);
-        assert!((f.blend_weight() - 1.).abs() < 1e-3, "{}", f.blend_weight());
+        assert!(f.outgoing_weight().abs() < 1e-3, "{}", f.outgoing_weight());
     }
 
     #[test]
@@ -317,33 +315,34 @@ mod tests {
         f.advance(1.);
         f.select_frame(2);
         f.run();
-        assert_eq!(f.animator().blend_clip(), Some(&f.clips[2]));
+        assert_eq!(f.animator().current_clip(), &f.clips[2]);
 
         // The next pose starts fading in once the first has been shown for its duration,
         // which has finished the fade to the first.
         f.advance(0.2);
         f.run();
-        assert_eq!(f.animator().current_clip(), &f.clips[2]);
-        assert_eq!(f.animator().blend_clip(), Some(&f.clips[3]));
+        assert_eq!(f.animator().current_clip(), &f.clips[3]);
+        assert_eq!(f.transitions().outgoing_clip(), Some(&f.clips[2]));
         f.advance(0.1);
-        assert!((f.blend_weight() - 0.5).abs() < 1e-3, "{}", f.blend_weight());
+        assert!((f.outgoing_weight() - 0.5).abs() < 1e-3, "{}", f.outgoing_weight());
     }
 
     #[test]
-    fn rapid_frame_changes_never_go_backwards() {
+    fn interrupted_fade_restarts() {
         let mut f = Fixture::new();
         f.advance(1.);
         f.select_frame(1);
         f.run();
 
-        // A new frame arrives 20% into the fade to frame 1: the next fade starts from frame 1,
-        // not from frame 0, which the model was fading away from.
+        // A new frame arrives 20% into the fade to frame 1: a new fade starts at once, from the
+        // pose on screen (frozen by `bevy_open_vat`), rather than from frame 0 playing on.
         f.advance(0.02);
         f.select_frame(3);
         f.run();
-        assert_eq!(f.animator().current_clip(), &f.clips[1]);
-        assert_eq!(f.animator().blend_clip(), Some(&f.clips[4]));
-        assert_eq!(f.blend_weight(), 0.);
+        assert_eq!(f.animator().current_clip(), &f.clips[4]);
+        assert!(f.transitions().is_fading());
+        assert_eq!(f.transitions().outgoing_clip(), None);
+        assert_eq!(f.outgoing_weight(), 1.);
     }
 
     #[test]
@@ -356,26 +355,22 @@ mod tests {
 
         f.world.resource_mut::<MdlInterpolation>().enabled = false;
         f.run();
-        assert!(!f.animator().blending());
         assert_eq!(f.animator().current_clip(), &f.clips[1]);
-        assert_eq!(f.animator().blend_clip(), None);
+        assert!(!f.transitions().is_fading());
 
         f.select_frame(0);
         f.run();
         assert_eq!(f.animator().current_clip(), &f.clips[0]);
-        assert_eq!(f.animator().blend_clip(), None);
+        assert!(!f.transitions().is_fading());
     }
 
     #[test]
     fn no_lerp_snaps() {
         let mut f = Fixture::new();
         f.world.entity_mut(f.entity).insert(MdlNoLerp);
-        f.run();
-        assert!(!f.animator().blending());
-
         f.select_frame(1);
         f.run();
         assert_eq!(f.animator().current_clip(), &f.clips[1]);
-        assert_eq!(f.animator().blend_clip(), None);
+        assert!(!f.transitions().is_fading());
     }
 }

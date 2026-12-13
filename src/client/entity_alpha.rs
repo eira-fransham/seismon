@@ -102,10 +102,8 @@ impl TranslucentMaterial for VatStandardMaterial {
     fn update_translucent_copy(&self, copy: &mut Self, alpha: f32) {
         // The copy keeps its own instance buffers.
         let instance = copy.extension.instance.clone();
-        let blend = copy.extension.blend.clone();
         *copy = self.clone();
         copy.extension.instance = instance;
-        copy.extension.blend = blend;
         make_translucent(&mut copy.base, alpha);
     }
 }
