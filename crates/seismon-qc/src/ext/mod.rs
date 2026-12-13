@@ -35,10 +35,8 @@ pub use self::{
     reflection::ReflectionExtension, strings::StringHandlingExtension, tokens::TokenizerExtension,
 };
 use crate::{
-    qc::{
-        extension::{SeismonExtension, SeismonExtensionPlugin},
-        ref_entity,
-    },
+    extension::{SeismonExtension, SeismonExtensionPlugin},
+    ref_entity,
     script::ScriptFn,
 };
 

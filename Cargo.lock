@@ -7898,6 +7898,7 @@ dependencies = [
  "seismon-lq-downloader",
  "seismon-net",
  "seismon-physics",
+ "seismon-qc",
  "seismon-server",
  "serde",
  "serde_json",
@@ -7971,6 +7972,7 @@ dependencies = [
  "seismon-core",
  "seismon-net",
  "seismon-physics",
+ "seismon-qc",
  "seismon-qstr",
  "seismon-server",
  "serde",
@@ -7986,33 +7988,21 @@ dependencies = [
 name = "seismon-core"
 version = "0.5.0-pre-1"
 dependencies = [
- "anyhow",
  "arrayvec",
  "bevy",
  "bevy_mod_commands",
- "bevy_qcvm_scripting",
  "byteorder",
- "chrono",
  "clap",
- "dashmap 6.2.1",
  "event-listener",
  "futures",
  "futures-byteorder",
- "hashbrown 0.15.5",
  "itertools 0.14.0",
  "lined",
- "md4",
- "parking_lot",
  "qbsp",
- "qcvm-defs-csqc",
- "qcvm-defs-quake1",
  "seismon-bsp",
  "seismon-net",
  "seismon-net-nq",
  "seismon-qstr",
- "serde",
- "sha1",
- "sha2",
  "snafu",
 ]
 
@@ -8086,6 +8076,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "seismon-qc"
+version = "0.5.0-pre-1"
+dependencies = [
+ "anyhow",
+ "arrayvec",
+ "bevy",
+ "bevy_mod_commands",
+ "bevy_qcvm_scripting",
+ "chrono",
+ "dashmap 6.2.1",
+ "hashbrown 0.15.5",
+ "md4",
+ "parking_lot",
+ "qcvm-defs-csqc",
+ "qcvm-defs-quake1",
+ "seismon-core",
+ "seismon-qstr",
+ "serde",
+ "sha1",
+ "sha2",
+]
+
+[[package]]
 name = "seismon-qstr"
 version = "0.5.0-pre-1"
 dependencies = [
@@ -8120,6 +8133,7 @@ dependencies = [
  "seismon-core",
  "seismon-net",
  "seismon-physics",
+ "seismon-qc",
  "seismon-qstr",
  "serde",
  "snafu",

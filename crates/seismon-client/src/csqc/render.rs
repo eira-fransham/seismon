@@ -23,10 +23,7 @@ use super::{
     storage::{CsqcEdicts, CsqcFields, CsqcStorage, csqc_storage},
 };
 use crate::{Connection, OVERLAY_RENDER_LAYER};
-use seismon_core::{
-    qc::{QcStorageImpl as _, QcValue, qc_error},
-    script,
-};
+use seismon_qc::{QcStorageImpl as _, QcValue, qc_error, script};
 
 /// `addentities` masks (FTEQW's `MASK_*`).
 pub mod mask {

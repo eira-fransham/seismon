@@ -134,7 +134,7 @@ pub struct SeismonClientPlugin<
 pub struct ClientRoot;
 
 /// Filters QuakeC engine extensions to the client: CSQC and the client's console (see
-/// [`SeismonExtensionPlugin::filter`](seismon_core::qc::extension::SeismonExtensionPlugin::filter)).
+/// [`SeismonExtensionPlugin::filter`](seismon_qc::extension::SeismonExtensionPlugin::filter)).
 pub type ClientSide = With<ClientRoot>;
 
 /// The names of the client's cvars that a listen server in the same process can get/set on the client entity

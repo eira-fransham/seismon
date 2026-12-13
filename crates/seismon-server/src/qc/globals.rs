@@ -8,7 +8,7 @@ use bevy_qcvm_scripting::{QcString, qcvm::Type};
 use hashbrown::HashMap;
 
 use crate::qc::fields::{Accessor, FieldError, QcValue, qc_components, type_mismatch};
-use seismon_core::{qc::QcHandle, script::ScriptSchema};
+use seismon_qc::{QcHandle, script::ScriptSchema};
 
 qc_components! {
     PROGDEFS_GLOBAL_ACCESSORS;

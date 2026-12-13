@@ -1,0 +1,39 @@
+[package]
+name = "seismon-qc"
+version.workspace = true
+edition = "2024"
+authors = [
+    "Eira Fransham <eira.fransham@gmail.com>",
+    "Cormac O'Brien <cormac@c-obrien.org>",
+]
+description = "QuakeC support for the Seismon engine: VM storage, builtins and extensions shared by SSQC and CSQC"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+seismon-core.workspace = true
+seismon-qstr.workspace = true
+bevy_mod_commands.workspace = true
+
+anyhow.workspace = true
+arrayvec.workspace = true
+bevy.workspace = true
+bevy_qcvm_scripting.workspace = true
+chrono.workspace = true
+dashmap.workspace = true
+hashbrown.workspace = true
+md4.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+qcvm-defs-csqc.workspace = true
+qcvm-defs-quake1.workspace = true
+
+[features]
+# See the root crate's features. The `perf_*!` macros check these features in the crate that
+# calls them, so every crate that uses them has (and forwards) both.
+trace = ["seismon-core/trace"]
+perf-counters = ["seismon-core/perf-counters"]

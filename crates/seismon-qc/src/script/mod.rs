@@ -21,7 +21,7 @@ use bevy_qcvm_scripting::{
 };
 use hashbrown::HashMap;
 
-use crate::qc::{QcValue, qc_error};
+use crate::{QcValue, qc_error};
 
 /// A function value from a script (e.g. in an entity's `think` field), which may be null. Function
 /// values are only meaningful in the VM they came from.
@@ -57,7 +57,7 @@ pub struct ScriptSchema {
     pub functions: HashMap<String, ScriptFn>,
     /// The entity fields that the script defines, in the order it defines them (which builtins
     /// such as `entityfieldname` number them in). Some may have types that fields can't be stored
-    /// as (see [`crate::qc::is_storable`]).
+    /// as (see [`crate::is_storable`]).
     pub fields: Vec<ScriptVar>,
     /// The globals that are stored by the engine (those in the defs, and the extension globals
     /// the engine asked for), including vector components.
@@ -101,8 +101,8 @@ pub fn call_fn(
         warn!("Tried to call the null function");
         return Ok(qcvm::Value::Void);
     }
-    crate::perf_count!(QC_CALLS);
-    crate::perf_span_detailed!("qc_call");
+    seismon_core::perf_count!(QC_CALLS);
+    seismon_core::perf_span_detailed!("qc_call");
     let args = script_args(root, args);
     let mut vm = world
         .get_entity_mut(root)
@@ -121,8 +121,8 @@ pub fn call_named(
     let Some(function) = world.get::<QcVmInstance>(root).and_then(|vm| vm.function(name)) else {
         return Ok(None);
     };
-    crate::perf_span!("qc_call_named", name);
-    crate::perf_count!(QC_CALLS);
+    seismon_core::perf_span!("qc_call_named", name);
+    seismon_core::perf_count!(QC_CALLS);
     let args = script_args(root, args);
     let mut vm = world.entity_mut(root);
     vm.call(function, args).map(Some).map_err(|e| e.context(format!("in {name}")))

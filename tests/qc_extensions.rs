@@ -11,7 +11,7 @@ use bevy_qcvm_scripting::{
 };
 use seismon::{
     client::{ClientRoot, ClientSide},
-    common::qc::{
+    qc::{
         CsqcBuiltins, SsqcBuiltins,
         extension::{QcExtensions, SeismonExtension, SeismonExtensionPlugin},
     },

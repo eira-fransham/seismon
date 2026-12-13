@@ -18,11 +18,11 @@ use crate::{
     csqc::{scene::CsqcScene, storage::csqc_storage},
     sound::{MixerMessage, StartSound, StartStaticSound},
 };
-use seismon_core::qc::{
+use seismon_physics::EntitySolid;
+use seismon_qc::{
     stub::{Ent, S, Vec3Arg, string},
     with_vm_ctx,
 };
-use seismon_physics::EntitySolid;
 
 /// The sounds that CSQC has precached, by name, on the CSQC worldspawn.
 #[derive(Component, Debug, Default)]
@@ -83,7 +83,7 @@ fn mix(world: &mut World, message: MixerMessage) {
 
 fn precache(
     name: S,
-) -> impl FnOnce(&mut seismon_core::qc::QcVmCtx<'_>) -> Result<QcString, anyhow::Error> {
+) -> impl FnOnce(&mut seismon_qc::QcVmCtx<'_>) -> Result<QcString, anyhow::Error> {
     move |ctx| {
         sound_handle(ctx.world, ctx.root, &String::from_utf8_lossy(string(&name)));
         Ok(name)

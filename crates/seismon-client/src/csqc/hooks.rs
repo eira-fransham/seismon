@@ -25,7 +25,8 @@ use crate::{
     input::game::{AnyInput, named_inputs},
     view,
 };
-use seismon_core::{console::ConsoleOutput, qc::QcValue, script::as_f32};
+use seismon_core::console::ConsoleOutput;
+use seismon_qc::{QcValue, script::as_f32};
 
 /// `CSQC_InputEvent` event types (`IE_*`).
 pub mod input_event {

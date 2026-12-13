@@ -6,7 +6,7 @@ use bevy_qcvm_scripting::{NamespaceBuilder, QcBuiltinRegistry, QcFunction, Value
 use bevy::prelude::*;
 use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
 
-use crate::qc::{
+use crate::{
     extension::{QcExtensions, SeismonExtension},
     stub::{Any, S, string},
     with_vm_ctx,

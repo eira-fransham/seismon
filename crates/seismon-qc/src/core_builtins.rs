@@ -23,10 +23,9 @@ use super::{
     stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
     with_vm_ctx,
 };
-use crate::{
-    math::{AngleVectors, angle_vectors, vec_to_angles},
-    qc::QC_CREATED_HELP,
-};
+use seismon_core::math::{AngleVectors, angle_vectors, vec_to_angles};
+
+use crate::QC_CREATED_HELP;
 
 /// The names of the builtins registered by [`core_builtins`].
 pub const CORE_BUILTINS: &[&str] = &[
@@ -258,7 +257,7 @@ fn find(
     field: u16,
     matching: &[u8],
 ) -> Result<Entity, anyhow::Error> {
-    crate::perf_count!(QC_FIND_SCANS);
+    seismon_core::perf_count!(QC_FIND_SCANS);
     let Some(name) = ctx.storage.field_name(ctx.world, field) else {
         return Err(qc_error(format!("find: invalid field {field}")));
     };
@@ -292,7 +291,7 @@ fn find_radius(
     find_origin: Vec3,
     find_radius: f32,
 ) -> Result<Entity, anyhow::Error> {
-    crate::perf_count!(QC_FIND_SCANS);
+    seismon_core::perf_count!(QC_FIND_SCANS);
     // `SOLID_NOT`
     const SOLID_NOT: f32 = 0.;
 

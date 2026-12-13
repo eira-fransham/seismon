@@ -13,7 +13,7 @@ use crate::{
         fields::{QcTables, QcValue},
     },
 };
-use seismon_core::{parse, script::ScriptSchema};
+use seismon_qc::{parse, script::ScriptSchema};
 
 /// Not spawned on skill 0.
 pub const SPAWNFLAG_NOT_EASY: i32 = 256;

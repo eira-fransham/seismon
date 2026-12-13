@@ -11,7 +11,7 @@ use super::{
     printf::{PrintfArg, sprintf},
     qc_string,
 };
-use crate::qc::{
+use crate::{
     extension::SeismonExtension,
     stub::{Any, Ent, S, string},
     text, with_vm_ctx,

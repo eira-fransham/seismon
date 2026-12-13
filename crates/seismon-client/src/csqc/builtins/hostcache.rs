@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
-use seismon_core::qc::{
+use seismon_qc::{
     stub::{S, string},
     with_vm_ctx,
 };

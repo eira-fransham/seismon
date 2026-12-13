@@ -1,14 +1,11 @@
-//! The parts of Seismon shared by the client and the server: the console, networking, QuakeC
-//! VM infrastructure, maths and profiling.
+//! The parts of Seismon shared by the client and the server: the console, networking, maths and
+//! profiling. QuakeC support is in `seismon_qc`.
 
 pub mod console;
 pub mod math;
 pub mod net;
-pub mod parse;
 pub mod perf;
-pub mod qc;
 pub mod save;
-pub mod script;
 pub mod shared_asset;
 pub mod utils;
 

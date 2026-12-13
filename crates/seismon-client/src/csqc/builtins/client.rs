@@ -14,15 +14,13 @@ use crate::{
     input::{InputFocus, game::GameInput},
     state::{ClientState, PlayerInfo, Worldspawn},
 };
-use seismon_core::{
-    console::ConsoleOutput,
-    qc::{
-        QcStorage, QcValue, QcVmCtx,
-        ext::{qc_string, strings::atof},
-        stub::{Ent, S, string},
-        text::com_parse,
-        with_vm_ctx,
-    },
+use seismon_core::console::ConsoleOutput;
+use seismon_qc::{
+    QcStorage, QcValue, QcVmCtx,
+    ext::{qc_string, strings::atof},
+    stub::{Ent, S, string},
+    text::com_parse,
+    with_vm_ctx,
 };
 
 /// The state of the client's level, if there is one.
@@ -360,7 +358,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("getbindmaps", || [0., 0., 0.])
     .register(
         "setbindmaps",
-        |maps: seismon_core::qc::stub::Vec3Arg| {
+        |maps: seismon_qc::stub::Vec3Arg| {
             if maps[0] == 0. && maps[1] == 0. { 1. } else { 0. }
         },
     )
@@ -372,7 +370,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         |call: &mut QcCall,
          enabled: f32,
          _image: S,
-         _hotspot: seismon_core::qc::stub::Vec3Arg,
+         _hotspot: seismon_qc::stub::Vec3Arg,
          _scale: f32| {
             with_vm_ctx(call, |ctx| {
                 ctx.world.insert_resource(CsqcCursor { enabled: enabled != 0. });

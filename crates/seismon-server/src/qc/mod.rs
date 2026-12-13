@@ -2,7 +2,7 @@
 //!
 //! QuakeC entities are Bevy entities with the components in [`fields`], and the globals defined by
 //! `progdefs.h` are in [`globals::QcGlobals`] on worldspawn. QuakeC accesses them through
-//! [`VmStorage`](seismon_core::qc::VmStorage), which uses [`ServerQcStorage`] for the server's
+//! [`VmStorage`](seismon_qc::VmStorage), which uses [`ServerQcStorage`] for the server's
 //! VM.
 
 pub mod builtins;
@@ -19,16 +19,14 @@ use bevy_qcvm_scripting::{
     qcvm::{Backend, MissingArguments, VmOptions},
 };
 
-pub use seismon_core::qc::is_storable;
-use seismon_core::{
-    qc::{
-        QC_MAX_STATEMENTS, QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
-        ext::add_shared_extensions,
-        extension::SeismonExtensionPlugin,
-        qc_error,
-        storage::{self, QcHandle},
-    },
+pub use seismon_qc::is_storable;
+use seismon_qc::{
+    QC_MAX_STATEMENTS, QcStorage, QcStorageImpl, SsqcBuiltins, add_core_plugin,
+    ext::add_shared_extensions,
+    extension::SeismonExtensionPlugin,
+    qc_error,
     script::{self, ScriptFn},
+    storage::{self, QcHandle},
 };
 
 use self::{
@@ -64,14 +62,14 @@ pub fn call_named(world: &mut World, name: &str) -> Result<bool, ServerError> {
 ///
 /// Only code that needs the VM's own state (e.g. the globals that the `progs.dat` defines for
 /// itself) should use this: everything else should go through the language-agnostic APIs in
-/// [`seismon_core::script`].
+/// [`seismon_qc::script`].
 pub fn level_vm(world: &World, tables: &QcTables) -> Option<QcVmInstance> {
     world.get::<QcVmInstance>(tables.worldspawn).cloned()
 }
 
 /// The configuration of the server's VM, for the worldspawn that `progs.dat` is attached to.
 ///
-/// `backend` is normally chosen by `pr_jit` (see [`backend_for`](seismon_core::script::qc::backend_for)).
+/// `backend` is normally chosen by `pr_jit` (see [`backend_for`](seismon_qc::script::qc::backend_for)).
 pub fn vm_config(backend: Backend) -> QcVmConfig {
     QcVmConfig::new::<SsqcBuiltins>(Arc::new(qcvm_defs_quake1::Quake1))
         .with_options(VmOptions {
@@ -230,10 +228,10 @@ pub fn format_entity(world: &World, entity: Entity) -> String {
 }
 
 /// Formats a value using QuakeC-level concepts: entities as edict numbers, and functions by
-/// their name in the level's `progs.dat` (see [`seismon_core::qc::format_value`]).
+/// their name in the level's `progs.dat` (see [`seismon_qc::format_value`]).
 pub fn format_value(world: &World, value: &QcValue) -> String {
     let root = world.get_resource::<QcTables>().map(|tables| tables.worldspawn);
-    seismon_core::qc::format_value(world, value, root, |e| match world.get::<edict::Edict>(e) {
+    seismon_qc::format_value(world, value, root, |e| match world.get::<edict::Edict>(e) {
         Some(edict) => format!("e{}", edict.0),
         // Removed entities are no longer edicts, but they're shown as the edict they were.
         None => match world.get_resource::<edict::EdictTable>().and_then(|t| t.freed_edict(e)) {

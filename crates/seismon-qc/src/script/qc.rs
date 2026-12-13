@@ -13,7 +13,7 @@ use bevy_qcvm_scripting::{
 use hashbrown::HashMap;
 
 use super::{ScriptSchema, ScriptVar};
-use crate::qc::{QcValue, VmStorage, is_storable};
+use crate::{QcValue, VmStorage, is_storable};
 
 /// Makes the [`ScriptSchema`] of each VM when it is loaded.
 pub fn build(app: &mut App) {
@@ -27,7 +27,7 @@ pub fn build(app: &mut App) {
 /// `bundle` is anything else that the root needs, e.g. its `Name` and [`QcStorage`] (if the
 /// storage doesn't depend on the [`ScriptSchema`]).
 ///
-/// [`QcStorage`]: crate::qc::QcStorage
+/// [`QcStorage`]: crate::QcStorage
 pub fn spawn_vm(
     world: &mut World,
     progs: Handle<QcProgs>,

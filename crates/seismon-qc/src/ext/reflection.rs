@@ -14,15 +14,13 @@ use super::{
     qc_string, strings,
 };
 use crate::{
-    qc::{
-        QcValue, QcVmCtx,
-        extension::SeismonExtension,
-        qc_error,
-        stub::{Any, Ent, S, string},
-        text::com_parse,
-        with_vm_ctx,
-    },
+    QcValue, QcVmCtx,
+    extension::SeismonExtension,
+    qc_error,
     script::{self, ScriptFn},
+    stub::{Any, Ent, S, string},
+    text::com_parse,
+    with_vm_ctx,
 };
 
 /// Introspection of the calling VM's entity fields and functions.

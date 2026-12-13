@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 use bevy_qcvm_scripting::NamespaceBuilder;
 
-use crate::qc::{
+use crate::{
     extension::SeismonExtension,
     qc_error,
     stub::{Any, Ent, S, string, unimplemented_builtin},

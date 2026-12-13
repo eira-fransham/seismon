@@ -2,7 +2,7 @@
 //!
 //! Builtins are registered by name in the [`SsqcBuiltins`] namespace, along with the
 //! [`core_builtins`] shared with CSQC. Arguments and return values are converted by
-//! `bevy_qcvm_scripting` (see [`seismon_core::qc::stub`]): floats are `f32`, vectors are
+//! `bevy_qcvm_scripting` (see [`seismon_qc::stub`]): floats are `f32`, vectors are
 //! `[f32; 3]`, entities are `Entity`s, strings are `QcString` and field references are `QcField`.
 
 use std::io::Write as _;
@@ -22,14 +22,12 @@ use crate::{
     error::ServerError,
     world::{EntityFlags, hull::quake_contents, phys::CollideKind},
 };
-use seismon_core::{
-    net::{EntityState, NetProtocol, ServerCmd, ServerMessageBuf},
-    qc::{
-        SsqcBuiltins,
-        core_builtins::{core_builtins, local_cmd},
-        extension::SeismonExtension,
-        stub::{Ent, Fld, S, Vec3Arg, string, var_string},
-    },
+use seismon_core::net::{EntityState, NetProtocol, ServerCmd, ServerMessageBuf};
+use seismon_qc::{
+    SsqcBuiltins,
+    core_builtins::{core_builtins, local_cmd},
+    extension::SeismonExtension,
+    stub::{Ent, Fld, S, Vec3Arg, string, var_string},
 };
 
 pub(crate) fn to_interop(error: ServerError) -> anyhow::Error {
@@ -595,7 +593,7 @@ mod tests {
             .map(|(name, _)| name.into_owned())
             .collect::<Vec<_>>();
         for builtin in
-            seismon_core::qc::ext::ext_builtin_names().iter().map(String::as_str).chain(["addstat"])
+            seismon_qc::ext::ext_builtin_names().iter().map(String::as_str).chain(["addstat"])
         {
             assert!(
                 names.iter().any(|name| name == builtin),

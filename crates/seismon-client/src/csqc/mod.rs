@@ -49,13 +49,12 @@ use crate::{
     ClientGameState, ClientRoot, Connection, InputHistory, IntermissionKind, hud::HudIntermission,
     input::InputFocus,
 };
-use seismon_core::{
-    console::LocalServerReplicatedCvars,
-    qc::{
-        CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
-        core_builtins::core_builtins, ext::add_shared_extensions,
-        extension::SeismonExtensionPlugin,
-    },
+use seismon_core::console::LocalServerReplicatedCvars;
+use seismon_qc::{
+    CsqcBuiltins, QC_MAX_STATEMENTS, QcStorage, QcValue, add_core_plugin,
+    core_builtins::core_builtins,
+    ext::add_shared_extensions,
+    extension::SeismonExtensionPlugin,
     script::{self, ScriptSchema},
 };
 
@@ -140,7 +139,7 @@ pub const HOST_GLOBALS: &[&str] = &[
 /// The configuration of the CSQC VM, for the worldspawn that `csprogs.dat` is attached to.
 ///
 /// `backend` is normally chosen by the local server's `pr_jit` (see
-/// [`backend_for`](seismon_core::script::qc::backend_for)).
+/// [`backend_for`](seismon_qc::script::qc::backend_for)).
 pub fn vm_config(backend: Backend) -> QcVmConfig {
     QcVmConfig::new::<CsqcBuiltins>(std::sync::Arc::new(qcvm_defs_csqc::Csqc))
         .with_options(VmOptions {
@@ -668,7 +667,7 @@ mod tests {
     use bevy_qcvm_scripting::qcvm::{BuiltinAddress as _, strum::VariantArray as _};
 
     use super::*;
-    use seismon_core::qc::{SsqcBuiltins, core_builtins::CORE_BUILTINS};
+    use seismon_qc::{SsqcBuiltins, core_builtins::CORE_BUILTINS};
 
     /// Systems with conflicting queries panic when they're initialised (Bevy's B0001), which only
     /// happens once the app runs.
@@ -733,7 +732,7 @@ mod tests {
         seismon_server::qc::register_builtins(&mut app);
         let world = app.world();
 
-        let ext = seismon_core::qc::ext::ext_builtin_names();
+        let ext = seismon_qc::ext::ext_builtin_names();
         let shared = CORE_BUILTINS.iter().copied().chain(ext.iter().map(String::as_str));
         // Every builtin is registered once: there are exactly as many as in the core set.
         let csqc_count =
@@ -802,7 +801,7 @@ mod tests {
         let mut app = App::new();
         register_builtins(&mut app);
         seismon_server::qc::register_builtins(&mut app);
-        let extensions = app.world().resource::<seismon_core::qc::extension::SeismonExtensions>();
+        let extensions = app.world().resource::<seismon_qc::extension::SeismonExtensions>();
 
         let sorted = |namespace| {
             let mut names = extensions.advertised_names(namespace);

@@ -7,15 +7,14 @@ use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use super::qc_string;
+use seismon_core::console::ConsolePrint;
+
 use crate::{
-    console::ConsolePrint,
-    qc::{
-        QC_CREATED_HELP,
-        extension::SeismonExtension,
-        stub::{S, string},
-        text::wildcmp,
-        with_vm_ctx,
-    },
+    QC_CREATED_HELP,
+    extension::SeismonExtension,
+    stub::{S, string},
+    text::wildcmp,
+    with_vm_ctx,
 };
 
 /// `cvar_type`'s flags (`CVAR_TYPEFLAG_*`).

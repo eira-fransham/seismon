@@ -6,7 +6,7 @@ authors = [
     "Eira Fransham <eira.fransham@gmail.com>",
     "Cormac O'Brien <cormac@c-obrien.org>",
 ]
-description = "The parts of the Seismon engine shared by its client and server"
+description = "The engine-level parts of Seismon shared by its client and server"
 license.workspace = true
 repository.workspace = true
 
@@ -18,30 +18,16 @@ seismon-qstr.workspace = true
 bevy_mod_commands.workspace = true
 lined.workspace = true
 
-anyhow.workspace = true
 arrayvec.workspace = true
 bevy.workspace = true
-bevy_qcvm_scripting.workspace = true
 byteorder.workspace = true
-chrono.workspace = true
 clap.workspace = true
-dashmap.workspace = true
 event-listener.workspace = true
 futures.workspace = true
 futures-byteorder.workspace = true
-hashbrown.workspace = true
 itertools.workspace = true
-md4.workspace = true
-parking_lot.workspace = true
 qbsp.workspace = true
-serde.workspace = true
-sha1.workspace = true
-sha2.workspace = true
 snafu.workspace = true
-
-[dev-dependencies]
-qcvm-defs-csqc.workspace = true
-qcvm-defs-quake1.workspace = true
 
 [features]
 # See the root crate's features. The `perf_*!` macros check these features in the crate that

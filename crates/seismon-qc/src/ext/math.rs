@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
-use crate::qc::{QcValue, extension::SeismonExtension, stub::Vec3Arg, with_vm_ctx};
+use crate::{QcValue, extension::SeismonExtension, stub::Vec3Arg, with_vm_ctx};
 
 /// The smallest (or with `max`, the largest) of the first `argc` of `args`, like `PF_min` and
 /// `PF_max`. With fewer than 2 arguments, this is the first.

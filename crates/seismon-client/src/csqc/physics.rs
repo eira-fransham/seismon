@@ -12,8 +12,6 @@ use bevy_qcvm_scripting::QcString;
 use seismon_bsp::bsp::Bsp;
 
 use super::storage::{CsqcEdict, CsqcEdicts, CsqcFields, CsqcStorage, csqc_storage};
-use seismon_core::qc::{QcValue, qc_error};
-use seismon_core::script::{self, ScriptFn};
 use seismon_physics::{
     EntityFlags, EntitySolid,
     collision::{Collision, CollisionBounds, CollisionEntities, CollisionEntity, CollisionError},
@@ -23,6 +21,8 @@ use seismon_physics::{
     phys::{CollideKind, MoveKind, Trace},
     player::{PlayerCtx, PlayerVars},
 };
+use seismon_qc::script::{self, ScriptFn};
+use seismon_qc::{QcValue, qc_error};
 
 /// CSQC's collision: the client's map and the area grid of CSQC's entities, on the CSQC
 /// worldspawn.

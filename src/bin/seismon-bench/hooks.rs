@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy_mod_commands::{Cmd, RunCmd};
 use seismon::{
-    common::qc::QcValue,
+    qc::QcValue,
     server::{Server, parity},
 };
 

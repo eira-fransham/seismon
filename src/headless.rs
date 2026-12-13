@@ -204,7 +204,7 @@ impl HeadlessServer {
     /// Makes the player (edict 1) unkillable and invisible to monsters, by setting the standard
     /// `takedamage` and `flags` (`FL_NOTARGET`) fields, so long runs don't end in a `restart`.
     pub fn make_player_invulnerable(&mut self) -> Result<(), String> {
-        use crate::common::qc::QcValue;
+        use crate::qc::QcValue;
 
         const PLAYER: u16 = 1;
         const FL_NOTARGET: f32 = 128.;

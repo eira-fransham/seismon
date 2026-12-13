@@ -3,7 +3,7 @@
 // Builtins are implemented by replacing the body of their stub (and moving shared ones that don't
 // depend on the client to `core_builtins`).
 
-//! Stubs for the CSQC builtins that aren't [`core_builtins`](seismon_core::qc::core_builtins).
+//! Stubs for the CSQC builtins that aren't [`core_builtins`](seismon_qc::core_builtins).
 //!
 //! Each stub has the Rust signature of its QuakeC prototype, and returns an error until it is
 //! implemented. Calling one shuts CSQC down (see [`super::call_entry`]).
@@ -11,7 +11,7 @@
 use bevy_qcvm_scripting::NamespaceBuilder;
 use bevy_qcvm_scripting::QcString;
 
-use seismon_core::qc::stub::{Any, Ent, S, Vec3Arg, unimplemented_builtin};
+use seismon_qc::stub::{Any, Ent, S, Vec3Arg, unimplemented_builtin};
 
 /// Drawing polygons (`R_BeginPolygon` etc.), which both SSQC and CSQC have in FTEQW (see
 /// [`PolygonExtension`](super::ext::PolygonExtension)).

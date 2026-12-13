@@ -17,6 +17,8 @@
 pub mod core_builtins;
 pub mod ext;
 pub mod extension;
+pub mod parse;
+pub mod script;
 pub mod storage;
 pub mod stub;
 pub mod text;
@@ -28,10 +30,9 @@ use bevy::prelude::*;
 use bevy_mod_commands::{CvarValue, Registry, registry_entity};
 use bevy_qcvm_scripting::{QcCall, QcScriptingPlugin, qcvm::Type};
 
-use crate::{
-    console::{LocalClientReplicatedCvars, LocalServerReplicatedCvars},
-    script::{self, ScriptSchema},
-};
+use seismon_core::console::{LocalClientReplicatedCvars, LocalServerReplicatedCvars};
+
+use crate::script::ScriptSchema;
 
 pub use self::{
     storage::{QcHandle, QcStorage, QcStorageImpl, VmStorage},

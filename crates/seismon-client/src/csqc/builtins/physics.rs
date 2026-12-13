@@ -13,14 +13,7 @@ use crate::csqc::{
     models,
     physics::{CsqcCollision, CsqcMoveCtx, gravity, player_vars},
 };
-use seismon_core::{
-    math::{AngleVectors, angle_vectors},
-    qc::{
-        QcValue, QcVmCtx, qc_error,
-        stub::{Ent, S, Vec3Arg, string},
-        with_vm_ctx,
-    },
-};
+use seismon_core::math::{AngleVectors, angle_vectors};
 use seismon_physics::{
     EntityFlags,
     hull::quake_contents,
@@ -28,6 +21,11 @@ use seismon_physics::{
     movement::{self, MoveCtx},
     phys::{CollideKind, MoveKind, Trace},
     player::{self, MoveCmd, PlayerCtx, accelerate, water_move},
+};
+use seismon_qc::{
+    QcValue, QcVmCtx, qc_error,
+    stub::{Ent, S, Vec3Arg, string},
+    with_vm_ctx,
 };
 
 /// FTEQW's `PMF_JUMP_HELD`: the jump button was held last frame, so the player doesn't jump again.

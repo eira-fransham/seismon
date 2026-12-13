@@ -1,6 +1,6 @@
 //! The CSQC builtins that depend on running on the client (and aren't shared with the server, as
-//! [`core_builtins`](seismon_core::qc::core_builtins) and
-//! the [shared extensions](seismon_core::qc::ext::SeismonExtensionsPlugins) are).
+//! [`core_builtins`](seismon_qc::core_builtins) and
+//! the [shared extensions](seismon_qc::ext::SeismonExtensionsPlugins) are).
 
 use bevy_qcvm_scripting::NamespaceBuilder;
 

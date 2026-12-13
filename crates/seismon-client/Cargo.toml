@@ -15,6 +15,7 @@ seismon-bsp.workspace = true
 seismon-core.workspace = true
 seismon-net.workspace = true
 seismon-physics.workspace = true
+seismon-qc.workspace = true
 seismon-qstr.workspace = true
 bevy_mod_atlas_text.workspace = true
 bevy_mod_commands.workspace = true
@@ -57,6 +58,6 @@ seismon-server.workspace = true
 
 [features]
 # See the root crate's features.
-trace = ["seismon-core/trace", "seismon-physics/trace"]
-perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters"]
+trace = ["seismon-core/trace", "seismon-physics/trace", "seismon-qc/trace"]
+perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters", "seismon-qc/perf-counters"]
 dev-tools = []

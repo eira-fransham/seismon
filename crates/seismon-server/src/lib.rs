@@ -50,9 +50,9 @@ use seismon_core::{
         ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, MessageKind, NetProtocol,
         NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage, ServerMessageBuf, ServerPayload,
     },
-    script::ScriptFn,
 };
 use seismon_physics::player::{MoveCmd, PlayerVars};
+use seismon_qc::script::ScriptFn;
 
 use self::{precache::Precache, rng::ServerRng};
 
@@ -120,7 +120,7 @@ pub struct SeismonServerPlugin;
 pub struct Server;
 
 /// Filters QuakeC engine extensions to the server: the server's VM and its console (see
-/// [`SeismonExtensionPlugin::filter`](seismon_core::qc::extension::SeismonExtensionPlugin::filter)).
+/// [`SeismonExtensionPlugin::filter`](seismon_qc::extension::SeismonExtensionPlugin::filter)).
 pub type ServerSide = With<Server>;
 
 /// Notifications from a server to whoever is hosting it (e.g. the local client of a listen server).
@@ -1516,10 +1516,8 @@ pub mod systems {
         },
         world::{EntitySolid, MoveKind, hull::BrushModel, model::Model},
     };
-    use seismon_core::{
-        net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage},
-        script::{self, ScriptSchema},
-    };
+    use seismon_core::net::{ClientCmd, ClientMessage, GameType, ServerMessage, SignOnStage};
+    use seismon_qc::script::{self, ScriptSchema};
 
     use super::*;
 

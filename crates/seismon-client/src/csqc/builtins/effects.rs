@@ -16,13 +16,11 @@ use crate::{
     },
     temp_entity::{BeamKey, TempEntityAssets, temp_entity_effects},
 };
-use seismon_core::{
-    net::{BeamEntityKind, PointEntityKind, TempEntity},
-    qc::{
-        QcVmCtx,
-        stub::{Ent, S, Vec3Arg, string},
-        with_vm_ctx,
-    },
+use seismon_core::net::{BeamEntityKind, PointEntityKind, TempEntity};
+use seismon_qc::{
+    QcVmCtx,
+    stub::{Ent, S, Vec3Arg, string},
+    with_vm_ctx,
 };
 
 /// An effect that happens at a point.

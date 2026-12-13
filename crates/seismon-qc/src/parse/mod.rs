@@ -7,7 +7,7 @@ use std::fmt;
 
 use bevy::math::Vec3;
 
-use crate::qc::text::com_parse;
+use crate::text::com_parse;
 
 /// The keys and values of one entity in the entity lump, in order.
 pub type EntityKeys = Vec<(Vec<u8>, Vec<u8>)>;

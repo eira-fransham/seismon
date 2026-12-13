@@ -6,7 +6,7 @@ use bevy_qcvm_scripting::QcString;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use super::qc_string;
-use crate::qc::{
+use crate::{
     QcVmCtx,
     extension::SeismonExtension,
     stub::{S, string},

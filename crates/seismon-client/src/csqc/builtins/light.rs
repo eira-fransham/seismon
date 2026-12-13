@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use crate::{Connection, light::light_point};
-use seismon_core::qc::{
+use seismon_qc::{
     stub::{S, Vec3Arg, string},
     with_vm_ctx,
 };

@@ -18,12 +18,10 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcString, qcvm::Type};
 use hashbrown::HashMap;
 
-use seismon_core::{
-    qc::{
-        QcStorage, QcStorageImpl, QcValue, format_value, is_storable, qc_error,
-        storage::{QcHandle, no_such_field},
-    },
+use seismon_qc::{
+    QcStorage, QcStorageImpl, QcValue, format_value, is_storable, qc_error,
     script::{ScriptFn, ScriptSchema},
+    storage::{QcHandle, no_such_field},
 };
 
 /// The fields of a CSQC entity, by offset.

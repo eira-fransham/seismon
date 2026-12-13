@@ -61,8 +61,10 @@ use snafu::Snafu;
 use seismon_core::{
     console::ConsolePrint,
     net::{NETQUAKE, NetProtocol, NetProtocols, ServerCmdDecoder, ServerMessageBuf},
-    qc::ext::buffers::QcStringBuffers,
     save::{InvalidSaveName, SAVE_EXTENSION, save_path},
+};
+use seismon_qc::{
+    ext::buffers::QcStringBuffers,
     script::{ScriptFn, ScriptSchema},
 };
 

@@ -9,7 +9,7 @@ use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use seismon_qstr::QString;
 
 use crate::csqc::draw::{CsqcDrawList, CsqcPics, DrawCmd, PicState, pic_handle, pic_state};
-use seismon_core::qc::{
+use seismon_qc::{
     stub::{S, Vec3Arg, string},
     text::{colored_chars, visible_len},
     with_vm_ctx,

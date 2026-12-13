@@ -11,7 +11,7 @@ use crate::{
         scene::{CsqcScene, CsqcView, default_view, physical_screen_size, vf, virtual_screen_size},
     },
 };
-use seismon_core::qc::{
+use seismon_qc::{
     QcValue,
     stub::{Any, Ent, S, Vec3Arg, string},
     with_vm_ctx,

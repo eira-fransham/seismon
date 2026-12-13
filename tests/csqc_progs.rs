@@ -31,11 +31,12 @@ use seismon::{
             scene::CsqcScene,
         },
     },
-    common::{
-        qc::{CsqcBuiltins, QcStorage, QcValue, with_vm_ctx},
-        script::{self, ScriptSchema},
-    },
     physics::{collision::Collision, hull::BrushModel, model::Model},
+    qc::{
+        CsqcBuiltins, QcStorage, QcValue,
+        script::{self, ScriptSchema},
+        with_vm_ctx,
+    },
 };
 
 const SYS_QC: &str = include_str!("csqc/sys.qc");

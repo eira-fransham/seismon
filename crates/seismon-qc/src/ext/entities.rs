@@ -6,7 +6,7 @@ use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 
 use super::AnyArg;
-use crate::qc::{
+use crate::{
     QcValue, QcVmCtx,
     extension::SeismonExtension,
     qc_error,
@@ -45,7 +45,7 @@ fn field_name(ctx: &QcVmCtx<'_>, field: &Fld) -> Result<String, anyhow::Error> {
 
 /// The entities after `start` (all of them for `world`), in edict order.
 fn entities_after(ctx: &QcVmCtx<'_>, start: Entity) -> Vec<Entity> {
-    crate::perf_count!(QC_FIND_SCANS);
+    seismon_core::perf_count!(QC_FIND_SCANS);
     let mut edict = edict_of(ctx, start);
     let mut out = Vec::new();
     while let Some((next, entity)) = ctx.storage.next_edict(ctx.world, edict) {
@@ -67,7 +67,7 @@ fn find_chain(
     chain: Option<&Fld>,
     mut matches: impl FnMut(&QcVmCtx<'_>, Entity) -> bool,
 ) -> Result<Entity, anyhow::Error> {
-    crate::perf_count!(QC_FIND_SCANS);
+    seismon_core::perf_count!(QC_FIND_SCANS);
     let chain = match chain {
         Some(field) => field_name(ctx, field)?,
         _ => "chain".to_owned(),

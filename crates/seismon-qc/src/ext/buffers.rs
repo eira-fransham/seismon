@@ -9,7 +9,7 @@ use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use serde::{Deserialize, Serialize};
 
 use super::{cvars::cvar_list, qc_string};
-use crate::qc::{QcVmCtx, extension::SeismonExtension, stub::S, stub::string, with_vm_ctx};
+use crate::{QcVmCtx, extension::SeismonExtension, stub::S, stub::string, with_vm_ctx};
 
 /// FTEQW's bias for buffer handles, so that 0 is never valid.
 const HANDLE_BASE: f32 = 1.;

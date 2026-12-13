@@ -5,7 +5,7 @@ use bevy_mod_commands::RegisterCmdExt as _;
 use bevy_qcvm_scripting::NamespaceBuilder;
 
 use super::stubs;
-use seismon_core::qc::extension::SeismonExtension;
+use seismon_qc::extension::SeismonExtension;
 
 /// CSQC itself: its cvars, and the names of the extensions whose builtins are part of CSQC's
 /// builtins (see [`register_builtins`](super::register_builtins)).
