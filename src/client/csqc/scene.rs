@@ -23,7 +23,7 @@ use crate::{
         ui::UI_SCALE,
         view::{RefDef, ViewBase},
     },
-    server::math::{AngleVectors, angle_vectors},
+    common::math::{AngleVectors, angle_vectors},
 };
 
 /// The view properties of `setproperty` and `getproperty` (FTEQW's `VF_*`).

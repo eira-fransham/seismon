@@ -229,26 +229,16 @@ pub fn format_entity(world: &World, entity: Entity) -> String {
     out
 }
 
-/// Formats a value using QuakeC-level concepts (edict numbers, function names).
+/// Formats a value using QuakeC-level concepts: entities as edict numbers, and functions by
+/// their name in the level's `progs.dat` (see [`crate::common::qc::format_value`]).
 pub fn format_value(world: &World, value: &QcValue) -> String {
-    match value {
-        QcValue::Float(f) => format!("{f:?}"),
-        QcValue::Vector(v) => format!("[{:?},{:?},{:?}]", v.x, v.y, v.z),
-        QcValue::String(s) => format!("\"{}\"", s.as_bytes().unwrap_or_default().escape_ascii()),
-        QcValue::Entity(e) => match world.get::<edict::Edict>(*e) {
-            Some(edict) => format!("e{}", edict.0),
-            // Removed entities are no longer edicts, but they're shown as the edict they were.
-            None => match world.get_resource::<edict::EdictTable>().and_then(|t| t.freed_edict(*e))
-            {
-                Some(edict) => format!("e{edict}"),
-                None => format!("{e}"),
-            },
+    let root = world.get_resource::<QcTables>().map(|tables| tables.worldspawn);
+    crate::common::qc::format_value(world, value, root, |e| match world.get::<edict::Edict>(e) {
+        Some(edict) => format!("e{}", edict.0),
+        // Removed entities are no longer edicts, but they're shown as the edict they were.
+        None => match world.get_resource::<edict::EdictTable>().and_then(|t| t.freed_edict(e)) {
+            Some(edict) => format!("e{edict}"),
+            None => format!("{e}"),
         },
-        QcValue::Function(f) if f.is_null() => "null".to_owned(),
-        QcValue::Function(f) => {
-            let root = world.get_resource::<QcTables>().map(|tables| tables.worldspawn);
-            let name = root.map(|root| script::function_name(world, root, f)).unwrap_or_default();
-            format!("{name}()")
-        }
-    }
+    })
 }

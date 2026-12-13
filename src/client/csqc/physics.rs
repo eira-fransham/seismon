@@ -13,22 +13,19 @@ use seismon_bsp::bsp::Bsp;
 
 use super::storage::{CsqcEdict, CsqcEdicts, CsqcFields, CsqcStorage, csqc_storage};
 use crate::common::script::{self, ScriptFn};
-use crate::{
-    common::{
-        qc::{QcValue, qc_error},
-        world::{
-            EntityFlags, EntitySolid,
-            collision::{
-                Collision, CollisionBounds, CollisionEntities, CollisionEntity, CollisionError,
-            },
-            hull::{BrushModel, BspLeafContents},
-            model::Model,
-            movement::{MoveCtx, MoveEntity},
-            phys::{CollideKind, MoveKind, Trace},
-            player::PlayerCtx,
+use crate::common::{
+    qc::{QcValue, qc_error},
+    world::{
+        EntityFlags, EntitySolid,
+        collision::{
+            Collision, CollisionBounds, CollisionEntities, CollisionEntity, CollisionError,
         },
+        hull::{BrushModel, BspLeafContents},
+        model::Model,
+        movement::{MoveCtx, MoveEntity},
+        phys::{CollideKind, MoveKind, Trace},
+        player::{PlayerCtx, PlayerVars},
     },
-    server::PlayerVars,
 };
 
 /// CSQC's collision: the client's map and the area grid of CSQC's entities, on the CSQC

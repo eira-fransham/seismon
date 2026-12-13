@@ -35,7 +35,7 @@ use crate::common::{
 
 pub use self::{
     storage::{QcHandle, QcStorage, QcStorageImpl, VmStorage},
-    value::{QcValue, entity_ref, ref_entity},
+    value::{QcValue, entity_ref, format_value, ref_entity},
 };
 
 /// The description of cvars created by QuakeC, like FTEQW's. This is how cvars that the engine

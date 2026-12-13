@@ -15,6 +15,7 @@ use crate::{
         physics::{CsqcCollision, CsqcMoveCtx, gravity, player_vars},
     },
     common::{
+        math::{AngleVectors, angle_vectors},
         qc::{
             QcValue, QcVmCtx, qc_error,
             stub::{Ent, S, Vec3Arg, string},
@@ -22,16 +23,12 @@ use crate::{
         },
         world::{
             EntityFlags,
+            hull::quake_contents,
             model::ModelKind,
             movement::{self, MoveCtx},
             phys::{CollideKind, MoveKind, Trace},
-            player::{self, PlayerCtx},
+            player::{self, MoveCmd, PlayerCtx, accelerate, water_move},
         },
-    },
-    server::{
-        MoveCmd, accelerate,
-        math::{AngleVectors, angle_vectors},
-        quake_contents, water_move,
     },
 };
 

@@ -6,7 +6,7 @@ use bevy_qcvm_scripting::{
     qcvm::{self, EntityRef, Type},
 };
 
-use crate::common::script::ScriptFn;
+use crate::common::script::{self, ScriptFn};
 
 /// The value of a field or global.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,4 +82,27 @@ pub fn entity_ref(worldspawn: Entity, entity: Entity) -> EntityRef {
 /// The entity that a QuakeC reference refers to, in the VM on `worldspawn` (which is `world`).
 pub fn ref_entity(worldspawn: Entity, entity: EntityRef) -> Entity {
     entity.map_or(worldspawn, |bits| Entity::from_bits(bits.get()))
+}
+
+/// Formats a value for debug output, using QuakeC-level concepts.
+///
+/// Functions are named from the `progs.dat` of the VM whose worldspawn is `root` (or have an
+/// empty name without one), and `entity` formats entity references, e.g. as edict numbers.
+pub fn format_value(
+    world: &World,
+    value: &QcValue,
+    root: Option<Entity>,
+    entity: impl FnOnce(Entity) -> String,
+) -> String {
+    match value {
+        QcValue::Float(f) => format!("{f:?}"),
+        QcValue::Vector(v) => format!("[{:?},{:?},{:?}]", v.x, v.y, v.z),
+        QcValue::String(s) => format!("\"{}\"", s.as_bytes().unwrap_or_default().escape_ascii()),
+        QcValue::Entity(e) => entity(*e),
+        QcValue::Function(f) if f.is_null() => "null".to_owned(),
+        QcValue::Function(f) => {
+            let name = root.map(|root| script::function_name(world, root, f)).unwrap_or_default();
+            format!("{name}()")
+        }
+    }
 }

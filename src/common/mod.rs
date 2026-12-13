@@ -4,6 +4,7 @@ pub mod net;
 pub mod parse;
 pub mod perf;
 pub mod qc;
+pub mod save;
 pub mod script;
 pub mod shared_asset;
 pub mod world;

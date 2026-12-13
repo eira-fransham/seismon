@@ -23,9 +23,9 @@ use super::{
     stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
     with_vm_ctx,
 };
-use crate::{
-    common::qc::QC_CREATED_HELP,
-    server::math::{AngleVectors, angle_vectors, vec_to_angles},
+use crate::common::{
+    math::{AngleVectors, angle_vectors, vec_to_angles},
+    qc::QC_CREATED_HELP,
 };
 
 /// The names of the builtins registered by [`core_builtins`].
@@ -156,8 +156,8 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         let string = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
         debug!("DPRINT: {string}");
     })
-    .register("ftos", |f: f32| QcString::from(&*crate::server::ftos(f)))
-    .register("vtos", |v: Vec3Arg| QcString::from(&*crate::server::vtos(v.into())))
+    .register("ftos", |f: f32| QcString::from(&*ftos(f)))
+    .register("vtos", |v: Vec3Arg| QcString::from(&*vtos(v.into())))
     .register("coredump", || todo_builtin!("coredump"))
     .register("traceon", || todo_builtin!("traceon"))
     .register("traceoff", || todo_builtin!("traceoff"))
@@ -366,5 +366,38 @@ pub fn local_cmd(world: &mut World, console: Entity, text: &[u8]) {
 
     for cmd in cmds {
         world.trigger(cmd);
+    }
+}
+
+/// Formats a float in the format expected by QuakeC.
+///
+/// Whole numbers are printed as integers, anything else with one decimal place.
+///
+/// Equivalent to `PF_ftos`.
+pub fn ftos(f: f32) -> String {
+    // TODO: Check the formatting docs to see if there's a single format invocation
+    // that does this.
+    if f == (f as i32) as f32 { format!("{}", f as i32) } else { format!("{f:5.1}") }
+}
+
+/// Formats a vector in the format expected by QuakeC.
+///
+/// Equivalent to `PF_vtos`.
+pub fn vtos(v: Vec3) -> String {
+    format!("'{:5.1} {:5.1} {:5.1}'", v.x, v.y, v.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ftos_vtos_match_quake() {
+        assert_eq!(super::ftos(5.), "5");
+        assert_eq!(super::ftos(-12.), "-12");
+        assert_eq!(super::ftos(0.), "0");
+        assert_eq!(super::ftos(5.5), "  5.5");
+        assert_eq!(super::ftos(-0.25), " -0.2");
+        assert_eq!(super::vtos(Vec3::new(1., -2.5, 100.)), "'  1.0  -2.5 100.0'");
     }
 }

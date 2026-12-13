@@ -1,6 +1,6 @@
 //! Physics and collision detection.
 
-use crate::common::math::Hyperplane;
+use super::plane::Hyperplane;
 
 use bevy::prelude::*;
 use bitflags::bitflags;
@@ -234,4 +234,32 @@ pub fn bounds_for_move(start: Vec3, min: Vec3, max: Vec3, end: Vec3) -> (Vec3, V
     }
 
     (box_min, box_max)
+}
+
+/// Result of a move that could hit a wall.
+// TODO: Can we return more info? Do we need to?
+#[derive(Default)]
+pub struct CollisionResult<T> {
+    pub floor: bool,
+    pub wall_or_step: bool,
+    pub dead_stop: bool,
+    pub metadata: T,
+}
+
+impl<T> CollisionResult<T> {
+    pub fn any_collision(&self) -> bool {
+        self.floor || self.wall_or_step || self.dead_stop
+    }
+
+    pub fn map<F, O>(self, func: F) -> CollisionResult<O>
+    where
+        F: FnOnce(T) -> O,
+    {
+        CollisionResult {
+            floor: self.floor,
+            wall_or_step: self.wall_or_step,
+            dead_stop: self.dead_stop,
+            metadata: func(self.metadata),
+        }
+    }
 }

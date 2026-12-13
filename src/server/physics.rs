@@ -14,25 +14,28 @@ use hashbrown::HashMap;
 use seismon_utils::{duration_from_f32, duration_to_f32};
 
 use crate::{
-    common::{math::CollisionResult, net::ServerCmd},
-    server::{
-        EntCallbacks, EntPhysics, PlayerVars, ServerCtx, ServerVars, accelerate, calc_roll,
-        clip_velocity,
-        error::ServerError,
-        is_liquid,
+    common::{
         math::{AngleVectors, angle_vectors},
+        net::ServerCmd,
+        world::player::{
+            self, MoveCmd, PlayerCtx, PlayerVars, accelerate, clip_velocity, water_move,
+        },
+    },
+    server::{
+        EntCallbacks, EntPhysics, ServerCtx, ServerVars, calc_roll,
+        error::ServerError,
         no_such_entity,
         qc::{
             self,
             fields::{QcTables, QcValue},
         },
-        quake_contents,
-        world::{self, EntityFlags, EntitySolid, MoveKind, hull::BspLeafContents, phys::Trace},
+        world::{
+            self, EntityFlags, EntitySolid, MoveKind,
+            hull::{BspLeafContents, is_liquid, quake_contents},
+            phys::{CollisionResult, Trace},
+        },
     },
 };
-
-use super::MoveCmd;
-use crate::common::world::player::{self, PlayerCtx};
 
 impl ServerCtx<'_> {
     /// Link an entity into the area tree.
@@ -502,7 +505,7 @@ impl ServerCtx<'_> {
         }
 
         if ent.waterlevel >= 2. && move_kind != MoveKind::NoClip {
-            let velocity = super::water_move(
+            let velocity = water_move(
                 ent.velocity,
                 &angle_vectors(swim_angle),
                 cmd,

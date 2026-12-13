@@ -18,15 +18,12 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::{QcEntity, QcOwnedBy, QcString, qcvm::Type};
 use hashbrown::HashMap;
 
-use crate::{
-    common::{
-        qc::{
-            QcStorage, QcStorageImpl, QcValue, is_storable, qc_error,
-            storage::{QcHandle, no_such_field},
-        },
-        script::{ScriptFn, ScriptSchema},
+use crate::common::{
+    qc::{
+        QcStorage, QcStorageImpl, QcValue, format_value, is_storable, qc_error,
+        storage::{QcHandle, no_such_field},
     },
-    server::qc::format_value,
+    script::{ScriptFn, ScriptSchema},
 };
 
 /// The fields of a CSQC entity, by offset.
@@ -625,7 +622,10 @@ impl QcStorageImpl for CsqcStorage {
             let Ok(value) = self.get_field(world, entity, field) else {
                 continue;
             };
-            out.push_str(&format!(" {name}: {},", format_value(world, &value)));
+            out.push_str(&format!(
+                " {name}: {},",
+                format_value(world, &value, Some(self.worldspawn), |e| format!("{e}"))
+            ));
         }
         out.push_str(" }");
         out

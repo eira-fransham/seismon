@@ -32,10 +32,7 @@
 //!
 //! Only single-player games can be saved, as in Quake.
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 
 use bevy::{
     asset::{
@@ -65,6 +62,7 @@ use crate::common::{
     console::ConsolePrint,
     net::{NETQUAKE, NetProtocol, NetProtocols, ServerCmdDecoder, ServerMessageBuf},
     qc::ext::buffers::QcStringBuffers,
+    save::{InvalidSaveName, SAVE_EXTENSION, save_path},
     script::{ScriptFn, ScriptSchema},
 };
 
@@ -81,11 +79,6 @@ use super::{
 
 /// The version of the save format. Saves with a different version are refused.
 pub const SAVE_VERSION: u32 = 1;
-
-/// The directory (in the uppermost game directory) that saves are written to.
-pub const SAVE_DIR: &str = "saves";
-
-pub const SAVE_EXTENSION: &str = "sav";
 
 /// The filter for the entities that are saved: only the snapshots made by [`snapshot`].
 type SaveFilter = With<SavedEdict>;
@@ -230,8 +223,8 @@ pub enum SaveError {
     Multiplayer,
     #[snafu(display("Can't save while dead"))]
     Dead,
-    #[snafu(display("Invalid save name {name:?}"))]
-    InvalidName { name: String },
+    #[snafu(transparent)]
+    InvalidName { source: InvalidSaveName },
     #[snafu(display("Can't save {what}: {reason}"))]
     Unsaveable { what: String, reason: String },
     #[snafu(display("Failed to save: {message}"))]
@@ -258,23 +251,6 @@ pub enum SaveLoadError {
     MissingLevel,
     #[snafu(display("The save has version {found}, but only version {SAVE_VERSION} is supported"))]
     Version { found: u32 },
-}
-
-/// The asset path of the save called `name`.
-pub fn save_path(name: &str) -> Result<PathBuf, SaveError> {
-    let invalid = name.is_empty()
-        || name.contains(['/', '\\', ':'])
-        || name.starts_with('.')
-        || Path::new(name).components().count() != 1;
-    if invalid {
-        return InvalidNameSnafu { name }.fail();
-    }
-
-    let mut path = Path::new(SAVE_DIR).join(name);
-    if path.extension().is_none() {
-        path.set_extension(SAVE_EXTENSION);
-    }
-    Ok(path)
 }
 
 // Saving
@@ -1126,14 +1102,5 @@ mod tests {
         assert!(matches!(parse(&["a"]), Ok(SaveCmd { name: Some(_), pending: false })));
         assert!(matches!(parse(&["--pending", "a"]), Ok(SaveCmd { name: Some(_), pending: true })));
         assert!(parse(&["--pending"]).is_err());
-    }
-
-    #[test]
-    fn save_names_are_checked() {
-        assert_eq!(save_path("quick").unwrap(), Path::new("saves/quick.sav"));
-        assert_eq!(save_path("s1.sav").unwrap(), Path::new("saves/s1.sav"));
-        for name in ["", "..", "../x", "a/b", "a\\b", ".hidden", "c:x"] {
-            assert!(save_path(name).is_err(), "{name:?}");
-        }
     }
 }

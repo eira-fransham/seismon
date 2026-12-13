@@ -14,9 +14,9 @@ use qbsp::{
 };
 use snafu::prelude::*;
 
-use crate::{
-    common::math::{Hyperplane, HyperplaneSide, LinePlaneIntersect},
-    common::world::phys::{Trace, TraceEnd, TraceEndBoundary, TraceEndKind},
+use super::{
+    phys::{Trace, TraceEnd, TraceEndBoundary, TraceEndKind},
+    plane::{Hyperplane, HyperplaneSide, LinePlaneIntersect},
 };
 
 /// This is 4 in the original source, but the 4th hull is never used.
@@ -960,4 +960,16 @@ mod test {
             BspCollisionNodeChild::Contents(BspLeafContents::Solid)
         );
     }
+}
+
+/// Converts leaf contents to the values QuakeC expects.
+pub const fn quake_contents(contents: BspLeafContents) -> f32 {
+    -(contents as i32 as f32)
+}
+
+/// Returns whether `contents` counts as being in liquid.
+///
+/// **NOTE**: Sky is counted as a liquid, a quirk inherited from Quake.
+pub fn is_liquid(contents: BspLeafContents) -> bool {
+    contents as i32 >= BspLeafContents::Water as i32
 }

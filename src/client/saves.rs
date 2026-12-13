@@ -33,7 +33,7 @@ use crate::{
             ScreenshotSize, write_png,
         },
     },
-    server::save::{SAVE_DIR, SAVE_EXTENSION, save_path},
+    common::save::{SAVE_DIR, SAVE_EXTENSION, save_path},
 };
 
 /// The size of save screenshots, whatever the size of the window.

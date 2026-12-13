@@ -17,8 +17,7 @@ use crate::{
         state::ViewModel,
         systems::frame::ViewFor,
     },
-    common::net::DEFAULT_VIEWHEIGHT,
-    server::math::make_vectors,
+    common::{math::make_vectors, net::DEFAULT_VIEWHEIGHT},
 };
 
 /// Per-view state used to compute the final camera and viewmodel transforms. Lives on the view
@@ -569,7 +568,7 @@ mod tests {
     fn view_rotation_matches_angle_vectors() {
         for angles in ANGLES {
             let rotation = view_rotation(angles.into());
-            let vectors = crate::server::math::angle_vectors(angles);
+            let vectors = crate::common::math::angle_vectors(angles);
             assert!((rotation * Vec3::X).abs_diff_eq(vectors.forward, 1e-5), "{angles:?}");
             assert!((rotation * Vec3::NEG_Y).abs_diff_eq(vectors.right, 1e-5), "{angles:?}");
             assert!((rotation * Vec3::Z).abs_diff_eq(vectors.up, 1e-5), "{angles:?}");
@@ -589,7 +588,7 @@ mod tests {
         for angles in ANGLES {
             let origin = Vec3::new(1., 2., 3.);
             let camera = camera_transform(&RefDef { origin, angles: angles.into() }, &base);
-            let vectors = crate::server::math::angle_vectors(angles);
+            let vectors = crate::common::math::angle_vectors(angles);
             // Bevy cameras look down -Z with Y up.
             assert!(camera.forward().abs_diff_eq(vectors.forward, 1e-5), "{angles:?}");
             assert!(camera.up().abs_diff_eq(vectors.up, 1e-5), "{angles:?}");

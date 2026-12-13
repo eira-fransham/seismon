@@ -28,8 +28,7 @@ use crate::{
     server::{
         MsgDest, ServerCtx,
         error::ServerError,
-        quake_contents,
-        world::{EntityFlags, phys::CollideKind},
+        world::{EntityFlags, hull::quake_contents, phys::CollideKind},
     },
 };
 

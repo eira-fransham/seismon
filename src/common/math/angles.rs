@@ -1,4 +1,4 @@
-//! Vector maths used by the server and QuakeC builtins.
+//! Quake's `[pitch, yaw, roll]` angle conventions, as used by QuakeC builtins and movement.
 
 use bevy::math::{EulerRot, Mat3, Vec3, Vec3Swizzles as _};
 

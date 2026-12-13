@@ -6,6 +6,7 @@ pub mod hull;
 pub mod model;
 pub mod movement;
 pub mod phys;
+pub mod plane;
 pub mod player;
 
 use std::{error::Error, fmt};
