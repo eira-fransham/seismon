@@ -1,0 +1,134 @@
+use std::path::Path;
+
+use crate::sound::SoundError;
+
+use beef::Cow;
+use bevy::{
+    asset::AssetServer,
+    ecs::{
+        entity::Entity,
+        resource::Resource,
+        system::{Commands, Query},
+    },
+    prelude::*,
+};
+
+use bevy_seedling::{
+    edge::Connect as _,
+    prelude::{PoolLabel, SamplerNode},
+    sample::SamplePlayer,
+};
+
+use super::MasterOut;
+
+/// Plays music tracks.
+#[derive(Resource, Default)]
+pub struct MusicPlayer {
+    playing: Option<(String, Entity)>,
+}
+
+impl MusicPlayer {
+    pub fn new() -> MusicPlayer {
+        MusicPlayer { playing: None }
+    }
+
+    /// Start playing the track with the given name.
+    ///
+    /// Music tracks are expected to be in the "music/" directory of the virtual
+    /// filesystem, so they can be placed either in an actual directory
+    /// `"id1/music/"` or packaged in a PAK archive with a path beginning with
+    /// `"music/"`.
+    ///
+    /// If the specified track is already playing, this has no effect.
+    pub fn play_named<S, Pool: Component + PoolLabel>(
+        &mut self,
+        asset_server: &AssetServer,
+        commands: &mut Commands,
+        pool: Pool,
+        name: S,
+    ) -> Result<(), SoundError>
+    where
+        S: AsRef<str>,
+    {
+        let name = name.as_ref();
+
+        // don't replay the same track
+        if let Some((playing, _)) = &self.playing
+            && playing == name
+        {
+            return Ok(());
+        }
+
+        let path = Path::new("music").join(name);
+
+        let pathbuf;
+        // TODO: there's probably a better way to do this extension check
+        let file: Cow<str> = if path.extension().is_none() {
+            // TODO: Have some way to do globbing in `bevy_mod_pakfile` so we can try a few
+            // different filenames.
+            pathbuf = path.with_extension("ogg");
+            pathbuf.to_string_lossy().into()
+        } else {
+            name.into()
+        };
+
+        let source = SamplePlayer::new(asset_server.load(file.into_owned())).looping();
+
+        self.stop(commands);
+
+        let entity = commands.spawn((source, pool));
+        let ent_id = entity.id();
+        entity.connect(MasterOut);
+        self.playing = Some((name.to_string(), ent_id));
+
+        Ok(())
+    }
+
+    /// Start playing the track with the given number.
+    ///
+    /// Note that the first actual music track is track 2; track 1 on the
+    /// original Quake CD-ROM held the game data.
+    pub fn play_track<Pool: Component + PoolLabel>(
+        &mut self,
+        asset_server: &AssetServer,
+        commands: &mut Commands,
+        pool: Pool,
+        track_id: usize,
+    ) -> Result<(), SoundError> {
+        self.play_named(asset_server, commands, pool, format!("track{track_id:02}"))
+    }
+
+    /// Stop the current music track.
+    ///
+    /// This ceases playback entirely. To pause the track, allowing it to be
+    /// resumed later, use `MusicPlayer::pause()`.
+    ///
+    /// If no music track is currently playing, this has no effect.
+    pub fn stop(&self, commands: &mut Commands) {
+        if let Some(mut entity) =
+            self.playing.as_ref().and_then(|(_, e)| commands.get_entity(*e).ok())
+        {
+            entity.despawn();
+        }
+    }
+
+    /// Pause the current music track.
+    ///
+    /// If no music track is currently playing, or if the current track is
+    /// already paused, this has no effect.
+    pub fn pause(&self, query: &mut Query<&mut SamplerNode>) {
+        if let Some(mut sink) = self.playing.as_ref().and_then(|(_, e)| query.get_mut(*e).ok()) {
+            sink.pause();
+        }
+    }
+
+    /// Resume playback of the current music track.
+    ///
+    /// If no music track is currently playing, or if the current track is not
+    /// paused, this has no effect.
+    pub fn resume(&self, query: &mut Query<&mut SamplerNode>) {
+        if let Some(mut sink) = self.playing.as_ref().and_then(|(_, e)| query.get_mut(*e).ok()) {
+            sink.resume();
+        }
+    }
+}

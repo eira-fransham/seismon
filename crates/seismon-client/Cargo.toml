@@ -1,0 +1,62 @@
+[package]
+name = "seismon-client"
+version.workspace = true
+edition = "2024"
+authors = [
+    "Eira Fransham <eira.fransham@gmail.com>",
+    "Cormac O'Brien <cormac@c-obrien.org>",
+]
+description = "The Seismon engine's client: rendering, sound, input, menus and CSQC"
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+seismon-bsp.workspace = true
+seismon-core.workspace = true
+seismon-net.workspace = true
+seismon-physics.workspace = true
+seismon-qstr.workspace = true
+bevy_mod_atlas_text.workspace = true
+bevy_mod_commands.workspace = true
+bevy_mod_mdl.workspace = true
+bevy_mod_pakfile.workspace = true
+bevy_mod_wad.workspace = true
+
+anyhow.workspace = true
+arrayvec.workspace = true
+beef.workspace = true
+bevy.workspace = true
+bevy_billboard.workspace = true
+bevy_hanabi.workspace = true
+bevy_qcvm_scripting.workspace = true
+bevy_seedling.workspace = true
+bitvec.workspace = true
+chrono.workspace = true
+clap.workspace = true
+futures-byteorder.workspace = true
+hashbrown.workspace = true
+image.workspace = true
+imstr.workspace = true
+itertools.workspace = true
+nom.workspace = true
+num.workspace = true
+qbsp.workspace = true
+qcvm-defs-csqc.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smol_str.workspace = true
+snafu.workspace = true
+strum.workspace = true
+strum_macros.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+# The CSQC tests check that the core builtins are shared with the server's QuakeC.
+seismon-server.workspace = true
+
+[features]
+# See the root crate's features.
+trace = ["seismon-core/trace", "seismon-physics/trace"]
+perf-counters = ["seismon-core/perf-counters", "seismon-physics/perf-counters"]
+dev-tools = []
