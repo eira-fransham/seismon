@@ -1,7 +1,7 @@
 use std::{fmt::Display, hash::Hash, str::FromStr, sync::LazyLock};
 
-use bevy_mod_commands::Cmd;
 pub use bevy_mod_commands::Trigger;
+use bevy_mod_commands::{Cmd, LowercaseStr};
 
 use anyhow::{bail, format_err};
 use bevy::{
@@ -9,16 +9,20 @@ use bevy::{
     prelude::*,
 };
 use hashbrown::HashMap;
-use seismon_core::utils::UppercaseStr;
 use smol_str::SmolStr;
 use strum_macros::EnumIter;
 
-static KEYMAP: LazyLock<HashMap<UppercaseStr<'static>, AnyInput>> = LazyLock::new(|| {
-    KEYBOARD_NAMES.iter().chain(MOUSE_NAMES).map(|(n, i)| (UppercaseStr(n), i.clone())).collect()
+static KEYMAP: LazyLock<HashMap<LowercaseStr<&'static str>, AnyInput>> = LazyLock::new(|| {
+    KEYBOARD_NAMES.iter().chain(MOUSE_NAMES).map(|(n, i)| (LowercaseStr(*n), i.clone())).collect()
 });
-static INVERSE_KEYMAP: LazyLock<HashMap<AnyInput, UppercaseStr<'static>>> = LazyLock::new(|| {
-    KEYBOARD_NAMES.iter().chain(MOUSE_NAMES).map(|(n, i)| (i.clone(), UppercaseStr(n))).collect()
-});
+static INVERSE_KEYMAP: LazyLock<HashMap<AnyInput, LowercaseStr<&'static str>>> =
+    LazyLock::new(|| {
+        KEYBOARD_NAMES
+            .iter()
+            .chain(MOUSE_NAMES)
+            .map(|(n, i)| (i.clone(), LowercaseStr(*n)))
+            .collect()
+    });
 
 macro_rules! buttons {
     (@inner ($name:literal, $val:literal) ($any:path, $tname:ident, $sname:path)) => {
@@ -257,7 +261,7 @@ impl FromStr for AnyInput {
     type Err = anyhow::Error;
 
     fn from_str(src: &str) -> anyhow::Result<Self> {
-        let Some(out) = KEYMAP.get(&UppercaseStr(src)) else {
+        let Some(out) = KEYMAP.get(LowercaseStr::new(src)) else {
             bail!("\"{}\" isn't a valid key", src);
         };
 
@@ -275,7 +279,7 @@ impl TryInto<AnyInput> for &'_ str {
 
 impl Display for AnyInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", INVERSE_KEYMAP.get(self).unwrap_or(&UppercaseStr("UNKNOWN")))
+        write!(f, "{}", INVERSE_KEYMAP.get(self).unwrap_or(&LowercaseStr("unknown")))
     }
 }
 
@@ -466,6 +470,7 @@ mod tests {
         assert_eq!(jump.to_string(), "+jump");
         assert!(input.binding(MouseButton::Middle).unwrap().is_none());
 
-        assert_eq!(AnyInput::Mouse(MouseButton::Left).to_string(), "MOUSE1");
+        // Key names are case-insensitive, and displayed lowercased.
+        assert_eq!(AnyInput::Mouse(MouseButton::Left).to_string(), "mouse1");
     }
 }

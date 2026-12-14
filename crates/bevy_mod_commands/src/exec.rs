@@ -14,8 +14,9 @@ use bevy_ecs::{
 use bevy_log::{error, info, warn};
 
 use crate::{
-    CName, Cmd, CmdKind, CmdName, CommandImpl, CvarValue, Registry, RunCmd, Text, UnhandledCmd,
-    registry::EqHack,
+    CName, Cmd, CmdKind, CmdName, CommandImpl, ConsoleError, CvarValue, Registry, RunCmd, Text,
+    Trigger, UnhandledCmd,
+    registry::{ActionSystem, BuiltinSystem, EqHack, OnSetCvarSystem, UnhandledSystem},
 };
 
 pub trait FromWithWorld<Other> {
@@ -370,182 +371,304 @@ fn execute_queue(
     caller: Entity,
     registry: Entity,
     running: &mut EntityHashMap<ErasedCommandIncomplete>,
-    changed_cvars: &mut Vec<(EqHack<crate::registry::OnSetCvarSystem>, CvarValue)>,
+    changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
     outputs: &mut Vec<CommandOutput>,
     mut unhandled: Option<&mut Vec<UnhandledCmd>>,
 ) {
-    'execute: loop {
-        let ExecResult { output, output_ty } = if let Some(cmd) = running.remove(&caller) {
-            let Ok(result) = world.run_system_with(cmd.system, (caller, cmd.context)) else {
-                error!("Failure while running command continuation");
-                continue;
-            };
+    let mut alias_expansions = 0;
 
-            match result {
-                ErasedBuiltinSystemReturn::Continue(context) => {
-                    running.insert(
-                        caller,
-                        CommandIncomplete { context, system: cmd.system, marker: PhantomData },
-                    );
-                    break;
-                }
-                ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
-                    running.insert(caller, command_incomplete);
-                    break;
-                }
-                ErasedBuiltinSystemReturn::Done(result) => result,
-            }
+    loop {
+        let step = if let Some(cmd) = running.remove(&caller) {
+            run_continuation(world, caller, cmd, running)
         } else {
             // The caller may have been despawned by a previous command.
-            let Some(Cmd(CmdName { mut name, trigger }, args)) =
+            let Some(cmd) =
                 world.get_mut::<PendingCommands>(caller).and_then(|mut p| p.pop_front())
             else {
                 break;
             };
 
-            loop {
-                let Some(mut registry) = world.get_mut::<Registry>(registry) else {
-                    warn!("Registry for {caller} was removed while running commands");
-                    break 'execute;
-                };
-
-                break match registry.get_mut_untracked(&name) {
-                    Some(CommandImpl { kind, .. }) => {
-                        match (trigger, kind) {
-                            // Computed cvars are read and set through their accessors.
-                            (
-                                None,
-                                CmdKind::Cvar {
-                                    cvar: crate::Cvar { accessors: Some(_), .. }, ..
-                                },
-                            ) => match args.split_first() {
-                                None => match registry.cvar_value(&name) {
-                                    Ok(value) => {
-                                        Text::from(format!("\"{name}\" is \"{value}\"")).into()
-                                    }
-                                    Err(e) => Text::from(e.to_string()).into(),
-                                },
-                                Some((new_value, [])) => {
-                                    let new_value = CvarValue::from(new_value.clone());
-                                    match registry.set_cvar_raw(&name, new_value) {
-                                        Ok(_) => continue 'execute,
-                                        Err(e) => Text::from(e.to_string()).into(),
-                                    }
-                                }
-                                Some(_) => Text::from("Too many arguments, expected 1").into(),
-                            },
-                            (None, CmdKind::Cvar { cvar, on_set }) => match args.split_first() {
-                                None => Text::from(format!("\"{}\" is \"{}\"", name, cvar.value()))
-                                    .into(),
-                                Some((new_value, [])) => {
-                                    let new_value = CvarValue::from(new_value.clone());
-
-                                    if cvar.value() != &new_value {
-                                        cvar.value = Some(new_value.clone());
-                                        let on_set = *on_set;
-                                        registry.mark_cvars_changed();
-
-                                        if let Some(on_set) = on_set {
-                                            changed_cvars.push((EqHack(on_set), new_value));
-                                            // Let the handler run before the next command.
-                                            break 'execute;
-                                        }
-                                    }
-
-                                    continue 'execute;
-                                }
-                                Some(_) => Text::from("Too many arguments, expected 1").into(),
-                            },
-                            (Some(_), CmdKind::Cvar { .. }) => {
-                                Text::from(format!("{name} is a cvar")).into()
-                            }
-                            // Currently this allows action aliases - do we want that?
-                            (_, CmdKind::Alias(alias)) => {
-                                name = alias.clone();
-                                continue;
-                            }
-                            (None, CmdKind::Builtin(cmd)) => {
-                                let args = args.clone();
-                                let cmd = *cmd;
-
-                                let Ok(result) = world.run_system_with(cmd, (caller, args)) else {
-                                    error!("Failure while running command \"{name}\"");
-                                    continue 'execute;
-                                };
-
-                                match result {
-                                    ErasedBuiltinSystemReturn::Continue(_) => panic!(
-                                        "Misconfigured command: returned `Continue` without a first continuation"
-                                    ),
-                                    ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
-                                        running.insert(caller, command_incomplete);
-                                        break 'execute;
-                                    }
-                                    ErasedBuiltinSystemReturn::Done(result) => result,
-                                }
-                            }
-                            (Some(_), CmdKind::Builtin(_)) => {
-                                format!("{name} is a command, and cannot be invoked with +/-")
-                                    .into()
-                            }
-                            (Some(trigger), CmdKind::Action { system, state }) => {
-                                if *state == trigger {
-                                    continue 'execute;
-                                }
-
-                                let args = args.clone();
-                                *state = trigger;
-
-                                let Some(cmd) = system else {
-                                    // No invocation handler, just mark the pressed/released state
-                                    continue 'execute;
-                                };
-
-                                let cmd = *cmd;
-
-                                match world.run_system_with(cmd, (caller, (trigger, args))) {
-                                    Err(_) => {
-                                        error!(
-                                            "Command handler was registered in the registry but not in the world"
-                                        );
-                                        continue 'execute;
-                                    }
-
-                                    Ok(()) => continue 'execute,
-                                }
-                            }
-                            (None, CmdKind::Action { .. }) => {
-                                format!("{name} is an action, and must be invoked with +/-").into()
-                            }
-                        }
-                    }
-                    None => {
-                        let cmd = Cmd(CmdName { name, trigger }, args);
-                        if let Some(on_unhandled) = registry.on_unhandled {
-                            match world.run_system_with(on_unhandled, (caller, cmd)) {
-                                Ok(result) => result,
-                                Err(_) => {
-                                    error!(
-                                        "Unhandled command handler was not registered in the world"
-                                    );
-                                    continue 'execute;
-                                }
-                            }
-                        } else if let Some(unhandled) = &mut unhandled {
-                            unhandled.push(UnhandledCmd { caller, cmd });
-                            ExecResult::default()
-                        } else {
-                            format!("Unrecognized command \"{}\"", cmd.0.name).into()
-                        }
-                    }
-                };
-            }
+            run_command(
+                world,
+                caller,
+                registry,
+                cmd,
+                running,
+                changed_cvars,
+                unhandled.as_deref_mut(),
+                &mut alias_expansions,
+            )
         };
 
+        // `Break` stops running `caller`'s queue until the next frame.
+        let ControlFlow::Continue(ExecResult { output, output_ty }) = step else {
+            break;
+        };
         if !output.is_empty() {
             outputs.push(CommandOutput { caller, output, output_ty });
         }
     }
+}
+
+/// Runs the next step of a command that didn't finish on an earlier frame. Breaks if it still
+/// hasn't finished.
+fn run_continuation(
+    world: &mut World,
+    caller: Entity,
+    cmd: ErasedCommandIncomplete,
+    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+) -> ControlFlow<(), ExecResult> {
+    let Ok(result) = world.run_system_with(cmd.system, (caller, cmd.context)) else {
+        error!("Failure while running command continuation");
+        return ControlFlow::Continue(ExecResult::default());
+    };
+
+    match result {
+        ErasedBuiltinSystemReturn::Continue(context) => {
+            running.insert(
+                caller,
+                CommandIncomplete { context, system: cmd.system, marker: PhantomData },
+            );
+            ControlFlow::Break(())
+        }
+        ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
+            running.insert(caller, command_incomplete);
+            ControlFlow::Break(())
+        }
+        ErasedBuiltinSystemReturn::Done(result) => ControlFlow::Continue(result),
+    }
+}
+
+/// Runs `cmd`, queued on `caller`, against the [`Registry`] on `registry`. Breaks if the rest of
+/// the queue has to wait, e.g. for a cvar change handler or a command that runs over several
+/// frames.
+#[expect(clippy::too_many_arguments, reason = "The state of `execute_queue`, passed down")]
+fn run_command(
+    world: &mut World,
+    caller: Entity,
+    registry: Entity,
+    Cmd(CmdName { name, trigger }, args): Cmd,
+    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+    changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
+    unhandled: Option<&mut Vec<UnhandledCmd>>,
+    alias_expansions: &mut u32,
+) -> ControlFlow<(), ExecResult> {
+    let Some(mut registry) = world.get_mut::<Registry>(registry) else {
+        warn!("Registry for {caller} was removed while running commands");
+        return ControlFlow::Break(());
+    };
+
+    // `alias +foo` and `alias -foo` define the commands run by `+foo` and `-foo`. Like other
+    // aliases, they hide commands and actions with the same name.
+    if let Some(trigger) = trigger {
+        let prefixed = format!("{trigger}{name}");
+        if let Some(CommandImpl { kind: CmdKind::Alias(body), .. }) = registry.get(&*prefixed) {
+            let body = body.clone();
+            return ControlFlow::Continue(expand_alias(
+                world,
+                caller,
+                &prefixed,
+                &body,
+                alias_expansions,
+            ));
+        }
+    }
+
+    let Some(CommandImpl { kind, .. }) = registry.get_mut_untracked(&name) else {
+        let on_unhandled = registry.on_unhandled;
+        let cmd = Cmd(CmdName { name, trigger }, args);
+        return ControlFlow::Continue(run_unhandled(world, caller, on_unhandled, cmd, unhandled));
+    };
+
+    let result: ExecResult = match (trigger, kind) {
+        (None, CmdKind::Cvar { .. }) => {
+            return run_cvar(&mut registry, &name, &args, changed_cvars);
+        }
+        (Some(_), CmdKind::Cvar { .. }) => format!("{name} is a cvar").into(),
+        (None, CmdKind::Alias(body)) => {
+            let body = body.clone();
+            expand_alias(world, caller, &name, &body, alias_expansions)
+        }
+        (Some(trigger), CmdKind::Alias(_)) => format!(
+            "{name} is an alias, so {trigger}{name} must be defined with \"alias {trigger}{name}\""
+        )
+        .into(),
+        (None, CmdKind::Builtin(cmd)) => {
+            let cmd = *cmd;
+            return run_builtin(world, caller, &name, cmd, args, running);
+        }
+        (Some(_), CmdKind::Builtin(_)) => {
+            format!("{name} is a command, and cannot be invoked with +/-").into()
+        }
+        (Some(trigger), CmdKind::Action { system, state }) => {
+            if *state == trigger {
+                return ControlFlow::Continue(ExecResult::default());
+            }
+            *state = trigger;
+            let system = *system;
+            run_action(world, caller, system, trigger, args)
+        }
+        (None, CmdKind::Action { .. }) => {
+            format!("{name} is an action, and must be invoked with +/-").into()
+        }
+    };
+
+    ControlFlow::Continue(result)
+}
+
+/// Prints or sets the cvar `name` from the console. Breaks if the cvar has a change handler,
+/// so that the handler runs before the next command.
+fn run_cvar(
+    registry: &mut Registry,
+    name: &CName,
+    args: &[CName],
+    changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
+) -> ControlFlow<(), ExecResult> {
+    let new_value = match args {
+        [] => {
+            return ControlFlow::Continue(match registry.cvar_value(name) {
+                Ok(value) => format!("\"{name}\" is \"{value}\"").into(),
+                Err(e) => e.to_string().into(),
+            });
+        }
+        [new_value] => CvarValue::from(new_value.clone()),
+        _ => return ControlFlow::Continue("Too many arguments, expected 1".into()),
+    };
+
+    let Some((cvar, on_set)) = registry.get_cvar_mut(name) else {
+        return ControlFlow::Continue(
+            ConsoleError::NoSuchCvar { name: name.clone() }.to_string().into(),
+        );
+    };
+
+    // Computed cvars are set through their accessors.
+    if cvar.accessors.is_some() {
+        return ControlFlow::Continue(match registry.set_cvar_raw(name, new_value) {
+            Ok(_) => ExecResult::default(),
+            Err(e) => e.to_string().into(),
+        });
+    }
+
+    if cvar.value() == &new_value {
+        return ControlFlow::Continue(ExecResult::default());
+    }
+    cvar.value = Some(new_value.clone());
+    registry.mark_cvars_changed();
+
+    match on_set {
+        Some(on_set) => {
+            changed_cvars.push((EqHack(on_set), new_value));
+            ControlFlow::Break(())
+        }
+        None => ControlFlow::Continue(ExecResult::default()),
+    }
+}
+
+/// Runs the builtin command `cmd`. Breaks if it didn't finish, so that it continues on the next
+/// frame before anything else queued on `caller`.
+fn run_builtin(
+    world: &mut World,
+    caller: Entity,
+    name: &CName,
+    cmd: BuiltinSystem,
+    args: Box<[CName]>,
+    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+) -> ControlFlow<(), ExecResult> {
+    let Ok(result) = world.run_system_with(cmd, (caller, args)) else {
+        error!("Failure while running command \"{name}\"");
+        return ControlFlow::Continue(ExecResult::default());
+    };
+
+    match result {
+        ErasedBuiltinSystemReturn::Continue(_) => {
+            panic!("Misconfigured command: returned `Continue` without a first continuation")
+        }
+        ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
+            running.insert(caller, command_incomplete);
+            ControlFlow::Break(())
+        }
+        ErasedBuiltinSystemReturn::Done(result) => ControlFlow::Continue(result),
+    }
+}
+
+/// Runs the handler of an action whose state just changed to `trigger`, if it has one.
+fn run_action(
+    world: &mut World,
+    caller: Entity,
+    system: Option<ActionSystem>,
+    trigger: Trigger,
+    args: Box<[CName]>,
+) -> ExecResult {
+    // Without a handler, the action only records whether it's pressed.
+    if let Some(system) = system
+        && world.run_system_with(system, (caller, (trigger, args))).is_err()
+    {
+        error!("Command handler was registered in the registry but not in the world");
+    }
+
+    ExecResult::default()
+}
+
+/// Passes on `cmd`, which the registry doesn't have: to `on_unhandled` if the registry has one,
+/// otherwise to `unhandled` if [`UnhandledCmd`] messages are registered.
+fn run_unhandled(
+    world: &mut World,
+    caller: Entity,
+    on_unhandled: Option<UnhandledSystem>,
+    cmd: Cmd,
+    unhandled: Option<&mut Vec<UnhandledCmd>>,
+) -> ExecResult {
+    if let Some(on_unhandled) = on_unhandled {
+        world.run_system_with(on_unhandled, (caller, cmd)).unwrap_or_else(|_| {
+            error!("Unhandled command handler was not registered in the world");
+            ExecResult::default()
+        })
+    } else if let Some(unhandled) = unhandled {
+        unhandled.push(UnhandledCmd { caller, cmd });
+        ExecResult::default()
+    } else {
+        format!("Unrecognized command \"{}\"", cmd.0.name).into()
+    }
+}
+
+/// The most aliases that one run of [`execute_queue`] expands, so that an alias that runs itself
+/// can't hang the game. Vanilla Quake has no limit.
+const MAX_ALIAS_EXPANSIONS: u32 = 4096;
+
+/// Runs the alias `name` by queueing the commands in its `body` ahead of anything else queued on
+/// `caller`, like Quake's `Cbuf_InsertText`. The body is parsed each time it runs. Arguments to
+/// the alias are ignored, as in Quake.
+fn expand_alias(
+    world: &mut World,
+    caller: Entity,
+    name: &str,
+    body: &str,
+    expansions: &mut u32,
+) -> ExecResult {
+    if *expansions >= MAX_ALIAS_EXPANSIONS {
+        return format!(
+            "Alias \"{name}\" not run: more than {MAX_ALIAS_EXPANSIONS} aliases in one frame"
+        )
+        .into();
+    }
+    *expansions += 1;
+
+    let cmds = match crate::parse::commands(body) {
+        Ok((rest, cmds)) if rest.trim().is_empty() => cmds,
+        Ok((rest, _)) => {
+            return format!("Couldn't parse alias \"{name}\" at \"{rest}\"").into();
+        }
+        Err(e) => return format!("Couldn't parse alias \"{name}\": {e}").into(),
+    };
+
+    let Some(mut pending) = world.get_mut::<PendingCommands>(caller) else {
+        return ExecResult::default();
+    };
+    for cmd in cmds.into_iter().rev() {
+        pending.push_front(cmd);
+    }
+
+    ExecResult::default()
 }
 
 pub(crate) fn update_cvars(mut commands: Commands, mut registries: Query<(Entity, &mut Registry)>) {

@@ -2,7 +2,7 @@ use std::{collections::HashMap, fmt, io, marker::PhantomData, mem, time::Duratio
 
 use bevy::{asset::AssetLoader, prelude::*};
 use bevy_mod_commands::{
-    AsCName, CName, Cmd, CommandsPlugin, CvarValue, OutputType, PendingCommands,
+    AsCName, CName, Cmd, CommandsPlugin, CvarValue, LowercaseStr, OutputType, PendingCommands,
     RegisterCmdExt as _, Registry, clap::Parser,
 };
 use lined::{
@@ -65,7 +65,7 @@ impl ConsolePrint {
 /// the hosted console falls back to it for cvars that it doesn't have itself.
 #[derive(Component, Debug, Default)]
 pub struct LocalClientReplicatedCvars {
-    values: HashMap<CName, CvarValue>,
+    values: HashMap<LowercaseStr<CName>, CvarValue>,
     /// Cvars set here, which haven't yet been passed on to the host.
     changed: Vec<(CName, CvarValue)>,
 }
@@ -73,19 +73,19 @@ pub struct LocalClientReplicatedCvars {
 impl LocalClientReplicatedCvars {
     /// The host's value of the cvar `name`, if the host has one.
     pub fn get(&self, name: impl AsCName) -> Option<&CvarValue> {
-        self.values.get(&*name.as_cname())
+        self.values.get(LowercaseStr::new(&name.as_cname()))
     }
 
     /// Updates the copy with values from the host.
     pub fn update(&mut self, values: impl IntoIterator<Item = (CName, CvarValue)>) {
-        self.values.extend(values);
+        self.values.extend(values.into_iter().map(|(name, value)| (LowercaseStr(name), value)));
     }
 
     /// Sets a local client's cvars, returning whether the client has it. It is set here
     /// immediately, and on the host once [`LocalClientReplicatedCvars::take_changed`] has been passed on.
     pub fn set(&mut self, name: impl AsCName, value: CvarValue) -> bool {
         let name = name.as_cname();
-        let Some(current) = self.values.get_mut(&*name) else {
+        let Some(current) = self.values.get_mut(LowercaseStr::new(&name)) else {
             return false;
         };
         *current = value.clone();
@@ -111,18 +111,18 @@ impl LocalClientReplicatedCvars {
 /// to a remote server never reads stale values.
 #[derive(Component, Debug, Default)]
 pub struct LocalServerReplicatedCvars {
-    values: HashMap<CName, CvarValue>,
+    values: HashMap<LowercaseStr<CName>, CvarValue>,
 }
 
 impl LocalServerReplicatedCvars {
     /// The local server's value of the cvar `name`, if the server has one.
     pub fn get(&self, name: impl AsCName) -> Option<&CvarValue> {
-        self.values.get(&*name.as_cname())
+        self.values.get(LowercaseStr::new(&name.as_cname()))
     }
 
     /// Updates the copy with values from the local server.
     pub fn update(&mut self, values: impl IntoIterator<Item = (CName, CvarValue)>) {
-        self.values.extend(values);
+        self.values.extend(values.into_iter().map(|(name, value)| (LowercaseStr(name), value)));
     }
 
     /// Forgets every value, e.g. because the local server stopped running a level and the client

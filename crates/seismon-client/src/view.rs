@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::{
     ClientRoot, Connection,
+    entity_alpha::EntityAlpha,
     hud::HudIntermission,
     inventory::FaceAnim,
     post_process::{Bonus, ColorShift, Contents, Damage, Powerup},
@@ -444,6 +445,33 @@ pub fn idle_angles(time: Duration, vars: IdleVars, scale: f32) -> QAngles {
         roll_deg: scale * (time * vars.v_iroll_cycle).sin() * vars.v_iroll_level,
         pitch_deg: scale * (time * vars.v_ipitch_cycle).sin() * vars.v_ipitch_level,
         yaw_deg: scale * (time * vars.v_iyaw_cycle).sin() * vars.v_iyaw_level,
+    }
+}
+
+/// Applies `r_drawviewmodel`: 0 hides the viewmodel, and values between 0 and 1 draw it
+/// translucent, like in FTE.
+///
+/// This only ever hides the viewmodel, so it doesn't matter whether it runs before or after the
+/// other systems that do (see `ClientState::update_player` and CSQC's `hide_view_model`).
+pub fn apply_draw_viewmodel(
+    client: Single<&Registry, With<ClientRoot>>,
+    mut view_models: Query<(Entity, &mut Visibility, Option<&EntityAlpha>), With<ViewModel>>,
+    mut commands: Commands,
+) {
+    let draw = client.read_cvar::<f32>("r_drawviewmodel").unwrap_or(1.);
+    let alpha = EntityAlpha::new(draw);
+
+    for (entity, mut visibility, current_alpha) in &mut view_models {
+        if draw <= 0. {
+            write_if_neq!(*visibility, Visibility::Hidden);
+        }
+
+        if current_alpha != alpha.as_ref() {
+            match alpha {
+                Some(alpha) => commands.entity(entity).insert(alpha),
+                None => commands.entity(entity).remove::<EntityAlpha>(),
+            };
+        }
     }
 }
 

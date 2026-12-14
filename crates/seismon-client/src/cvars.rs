@@ -138,6 +138,11 @@ pub fn register_cvars(client: &mut EntityWorldMut) {
         "scales the strength of screen color shifts (damage, powerups, liquids etc), in percent",
     );
     client.cvar(
+        "r_drawviewmodel",
+        Cvar::new("1").archive(),
+        "whether to draw the weapon model (0: hidden, 1: drawn, in between: translucent)",
+    );
+    client.cvar(
         "r_skyfog",
         Cvar::new("0.5").archive(),
         "how much of the fog colour to blend into the sky, from 0 to 1",

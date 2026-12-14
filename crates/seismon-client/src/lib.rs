@@ -551,6 +551,12 @@ where
             )
             .add_systems(
                 PostUpdate,
+                view::apply_draw_viewmodel
+                    .after(view::apply_view_effects)
+                    .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            )
+            .add_systems(
+                PostUpdate,
                 systems::handle_signon
                     .pipe(|In(res)| {
                         if let Err(e) = res {
@@ -1453,7 +1459,8 @@ mod systems {
             mouse_vars.sensitivity *= scale.0;
         }
 
-        let impulse = impulses.read().map(|i| i.0).reduce(|a, b| a | b);
+        // Like Quake's `in_impulse`, a later impulse in the same frame replaces an earlier one.
+        let impulse = impulses.read().map(|i| i.0).last();
 
         let mut dummy_look_angles = QAngles::default();
 
