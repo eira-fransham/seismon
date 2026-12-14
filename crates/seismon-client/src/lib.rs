@@ -59,7 +59,7 @@ use crate::{
     interpolation::{InterpolateApp, InterpolationSystems},
     inventory::InventoryPlugin,
     post_process::{ColorShiftPlugin, ColorShiftVars, EmptyContentsShift},
-    sound::{MusicPlayer, StartSound, StartStaticSound, StopSound},
+    sound::{MusicPlayer, SoundPosition, StartSound, StartStaticSound, StopSound},
     state::ClientState,
     text::Conchars,
 };

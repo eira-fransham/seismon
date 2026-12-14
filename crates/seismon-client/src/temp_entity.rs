@@ -15,7 +15,7 @@ use seismon_net::QAngles;
 
 use crate::{
     particles::ParticleEvent,
-    sound::{MixerMessage, StartSound},
+    sound::{MixerMessage, SoundPosition, StartSound},
 };
 use seismon_core::net::{BeamEntityKind, PointEntityKind, TempEntity};
 
@@ -94,12 +94,12 @@ impl TempEntityEffects {
         if let Some((src, origin)) = self.sound {
             // Like `S_StartSound(-1, 0, ...)`: channel 0, so it doesn't stop other sounds.
             write(TempEntityMessage::Sound(MixerMessage::StartSound(StartSound {
-                entity: worldspawn,
+                owner: worldspawn,
                 src,
                 ent_channel: 0,
                 volume: 1.,
                 attenuation: 1.,
-                origin,
+                position: SoundPosition::Fixed { world: worldspawn, origin },
             })));
         }
         if let Some(beam) = self.beam {

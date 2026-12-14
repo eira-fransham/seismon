@@ -16,7 +16,7 @@ use bevy_seedling::prelude::AudioSample;
 use crate::{
     Connection,
     csqc::{scene::CsqcScene, storage::csqc_storage},
-    sound::{MixerMessage, StartSound, StartStaticSound},
+    sound::{MixerMessage, SoundPosition, StartSound, StartStaticSound},
 };
 use seismon_physics::EntitySolid;
 use seismon_qc::{
@@ -118,16 +118,19 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                         return Ok(());
                     };
 
-                    let (entity, origin) = if entity == ctx.root {
+                    let (owner, position) = if entity == ctx.root {
                         let Some(world_entity) = client_worldspawn(ctx.world) else {
                             return Ok(());
                         };
-                        (world_entity, Vec3::ZERO)
+                        (
+                            world_entity,
+                            SoundPosition::Fixed { world: world_entity, origin: Vec3::ZERO },
+                        )
                     } else {
                         // Brush entities' sounds come from their middle, as in FTEQW.
                         let storage = csqc_storage(ctx.world, ctx.root);
                         let fields = ctx.world.get::<crate::csqc::storage::CsqcFields>(entity);
-                        let origin = match (storage, fields) {
+                        let offset = match (storage, fields) {
                             (Some(storage), Some(fields))
                                 if fields.float(storage.hot().solid) as i32
                                     == EntitySolid::Bsp as i32 =>
@@ -137,18 +140,18 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                             }
                             _ => Vec3::ZERO,
                         };
-                        (entity, origin)
+                        (entity, SoundPosition::Attached { offset })
                     };
 
                     mix(
                         ctx.world,
                         MixerMessage::StartSound(StartSound {
-                            entity,
+                            owner,
                             src,
                             ent_channel: channel as i32,
                             volume,
                             attenuation,
-                            origin,
+                            position,
                         }),
                     );
                     Ok(())
@@ -166,12 +169,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                         mix(
                             ctx.world,
                             MixerMessage::StartSound(StartSound {
-                                entity,
+                                owner: entity,
                                 src,
                                 ent_channel: 0,
                                 volume,
                                 attenuation,
-                                origin: origin.into(),
+                                position: SoundPosition::Fixed {
+                                    world: entity,
+                                    origin: origin.into(),
+                                },
                             }),
                         );
                     }

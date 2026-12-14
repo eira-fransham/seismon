@@ -1004,13 +1004,13 @@ fn sounds() {
     let messages = csqc.app.world().resource::<Messages<MixerMessage>>();
     let messages = messages.iter_current_update_messages().collect::<Vec<_>>();
     let [
-        MixerMessage::StartSound(StartSound { entity, ent_channel, volume, attenuation, .. }),
+        MixerMessage::StartSound(StartSound { owner, ent_channel, volume, attenuation, .. }),
         MixerMessage::StartLocalSound { volume: local_volume, .. },
     ] = &messages[..]
     else {
         panic!("{messages:?}")
     };
-    assert_eq!((*entity, *ent_channel, *volume, *attenuation), (ent, 2, 0.5, 2.));
+    assert_eq!((*owner, *ent_channel, *volume, *attenuation), (ent, 2, 0.5, 2.));
     assert_eq!(*local_volume, 0.25);
 
     // Both sounds were precached, once each.
