@@ -51,10 +51,10 @@ pub fn backend_for(pr_jit: Option<&CvarValue>) -> Backend {
         return Backend::Interpreter;
     };
     match value.read::<f32>() {
-        Ok(1.) => Backend::Jit,
-        Ok(_) => Backend::Interpreter,
+        Ok(0.) => Backend::Interpreter,
+        Ok(_) => Backend::Jit,
         Err(_) => {
-            warn!("Invalid pr_jit {:?}, using the JIT", value.as_str());
+            warn!("Invalid pr_jit {:?}, using the interpreter", value.as_str());
             Backend::Interpreter
         }
     }
@@ -188,10 +188,11 @@ mod tests {
     fn backend_for_pr_jit() {
         let backend = |value: &str| backend_for(Some(&CvarValue::new(value)));
 
-        assert_eq!(backend_for(None), Backend::Jit);
+        // Off by default, and any nonzero value turns it on.
+        assert_eq!(backend_for(None), Backend::Interpreter);
         assert_eq!(backend("1"), Backend::Jit);
         assert_eq!(backend("2"), Backend::Jit);
         assert_eq!(backend("0"), Backend::Interpreter);
-        assert_eq!(backend("not a number"), Backend::Jit);
+        assert_eq!(backend("not a number"), Backend::Interpreter);
     }
 }
