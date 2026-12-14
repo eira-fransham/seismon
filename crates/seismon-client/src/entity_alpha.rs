@@ -4,6 +4,8 @@
 //! translucent entity get blended copies ("variants") of their materials instead. Variants are
 //! cached by source material and alpha, so entities with the same alpha share them.
 
+use core::marker::PhantomData;
+
 use bevy::{
     ecs::{
         entity::EntityHashSet,
@@ -13,7 +15,7 @@ use bevy::{
     prelude::*,
     render::storage::ShaderBuffer,
 };
-use bevy_mod_mdl::VatStandardMaterial;
+use bevy_mod_mdl::{VatFadingFrom, VatStandardMaterial};
 use seismon_bsp::{bevy_materialize, special_textures::LiquidMaterial};
 
 use seismon_core::net::alpha_to_byte;
@@ -52,6 +54,34 @@ pub trait TranslucentMaterial: Material + Clone {
     /// Brings `copy`, made by [`translucent_copy`](Self::translucent_copy), up to date after
     /// `self` changed.
     fn update_translucent_copy(&self, copy: &mut Self, alpha: f32);
+}
+
+/// A component that stands in for a mesh's `MeshMaterial3d<M>` while something else has taken
+/// it off the mesh for a while, holding the material the mesh goes back to.
+///
+/// The material of such a mesh is read from here, and replaced by inserting a new
+/// `MeshMaterial3d<M>`, which the owner of the component is expected to take in its place.
+pub trait ProxiedMaterial<M: Asset>: Component {
+    /// The material the mesh goes back to.
+    fn material(&self) -> &Handle<M>;
+}
+
+/// [`ProxiedMaterial`] implementation for materials which are _not_ proxied. It can't be
+/// constructed and only exists as a type-level marker.
+#[derive(Component)]
+pub struct NotProxied<T: Asset>(!, PhantomData<fn() -> T>);
+
+impl<T: Asset> ProxiedMaterial<T> for NotProxied<T> {
+    fn material(&self) -> &Handle<T> {
+        unreachable!("`NotProxied<T>` is unconstructable")
+    }
+}
+
+/// While a VAT mesh fades, `bevy_open_vat` draws it with a blend material made from its own.
+impl ProxiedMaterial<VatStandardMaterial> for VatFadingFrom {
+    fn material(&self) -> &Handle<VatStandardMaterial> {
+        VatFadingFrom::material(self)
+    }
 }
 
 fn make_translucent(material: &mut StandardMaterial, alpha: f32) {
@@ -191,8 +221,12 @@ pub fn update_translucent_variants<M: TranslucentMaterial>(
 ///
 /// Meshes are re-checked whenever their material is replaced (e.g. a new skin), as the new
 /// material is a shared, opaque one.
+///
+/// A mesh whose material is proxied via a different material (currently only applies to a VAT mesh
+/// in the process of animation blending) is given its new material by inserting it, for the owner
+/// of `S` to take in place of the one it holds.
 #[expect(clippy::too_many_arguments)]
-pub fn apply_entity_alpha<M: TranslucentMaterial>(
+pub fn apply_entity_alpha<M: TranslucentMaterial, S: ProxiedMaterial<M>>(
     mut commands: Commands,
     mut variants: ResMut<TranslucentVariants<M>>,
     mut materials: ResMut<Assets<M>>,
@@ -204,7 +238,7 @@ pub fn apply_entity_alpha<M: TranslucentMaterial>(
     alphas: Query<&EntityAlpha>,
     mut meshes: ParamSet<(
         Query<Entity, Changed<MeshMaterial3d<M>>>,
-        Query<(&mut MeshMaterial3d<M>, Option<&TranslucentSource<M>>)>,
+        Query<(Option<&mut MeshMaterial3d<M>>, Option<&S>, Option<&TranslucentSource<M>>)>,
     )>,
 ) {
     let mut dirty = EntityHashSet::default();
@@ -215,62 +249,74 @@ pub fn apply_entity_alpha<M: TranslucentMaterial>(
 
     let mut meshes = meshes.p1();
     let mut swapped = false;
+    // Inserted by commands, so not on their meshes yet.
+    let mut inserted = Vec::new();
     for mesh in dirty {
-        let Ok((mut material, source)) = meshes.get_mut(mesh) else { continue };
+        let Ok((material, material_proxy, source)) = meshes.get_mut(mesh) else { continue };
+        let current = match (&material, material_proxy) {
+            (Some(material), _) => material.0.clone(),
+            (None, Some(material_proxy)) => material_proxy.material().clone(),
+            (None, None) => continue,
+        };
         let alpha = parents.iter_ancestors(mesh).find_map(|ancestor| alphas.get(ancestor).ok());
 
-        let current = material.0.id();
-        let original = if variants.is_variant(current) {
+        let original = if variants.is_variant(current.id()) {
             let Some(source) = source else {
                 error!("Mesh {mesh} has a translucent material but no source material");
                 continue;
             };
             source.0.clone()
         } else {
-            material.0.clone()
+            current.clone()
         };
+        let new = match alpha {
+            Some(&alpha) => variants.get_or_insert(&original, alpha, &mut materials, &mut param),
+            None => Some(original.clone()),
+        };
+        let Some(new) = new else { continue };
+
+        if new != current {
+            match material {
+                Some(mut material) => material.0 = new,
+                None => {
+                    inserted.push(new.id());
+                    commands.entity(mesh).insert(MeshMaterial3d(new));
+                }
+            }
+            swapped = true;
+        }
 
         match alpha {
-            Some(&alpha) => {
-                let Some(variant) =
-                    variants.get_or_insert(&original, alpha, &mut materials, &mut param)
-                else {
-                    continue;
-                };
-                if variant.id() != current {
-                    material.0 = variant;
-                    swapped = true;
-                }
-                if source.is_none_or(|source| source.0 != original) {
-                    commands.entity(mesh).insert(TranslucentSource(original));
-                }
+            Some(_) if source.is_none_or(|source| source.0 != original) => {
+                commands.entity(mesh).insert(TranslucentSource(original));
             }
-            None => {
-                if original.id() != current {
-                    material.0 = original;
-                    swapped = true;
-                }
-                if source.is_some() {
-                    commands.entity(mesh).remove::<TranslucentSource<M>>();
-                }
+            None if source.is_some() => {
+                commands.entity(mesh).remove::<TranslucentSource<M>>();
             }
+            _ => {}
         }
     }
 
     if swapped {
+        // A proxied variant is still in use, as the mesh goes back to it.
         let used = meshes
             .iter()
-            .map(|(material, _)| material.0.id())
+            .filter_map(|(material, material_proxy, _)| {
+                material
+                    .map(|material| material.0.id())
+                    .or(material_proxy.map(|s| s.material().id()))
+            })
+            .chain(inserted)
             .filter(|&id| variants.is_variant(id))
             .collect();
         variants.retain(&used);
     }
 }
 
-fn add_translucent_material<M: TranslucentMaterial>(app: &mut App) {
+fn add_translucent_material<M: TranslucentMaterial, S: ProxiedMaterial<M>>(app: &mut App) {
     app.init_resource::<TranslucentVariants<M>>().add_systems(
         PreUpdate,
-        (update_translucent_variants::<M>, apply_entity_alpha::<M>)
+        (update_translucent_variants::<M>, apply_entity_alpha::<M, S>)
             .chain()
             // `bevy_materialize` inserts the materials of new meshes there.
             .after(bevy_materialize::insert_generic_materials),
@@ -281,15 +327,35 @@ pub struct EntityAlphaPlugin;
 
 impl Plugin for EntityAlphaPlugin {
     fn build(&self, app: &mut App) {
-        add_translucent_material::<StandardMaterial>(app);
-        add_translucent_material::<LiquidMaterial>(app);
-        add_translucent_material::<VatStandardMaterial>(app);
+        add_translucent_material::<StandardMaterial, NotProxied<_>>(app);
+        add_translucent_material::<LiquidMaterial, NotProxied<_>>(app);
+        // Runs before `VatSystems`, so a fading mesh's new material shows this frame.
+        add_translucent_material::<VatStandardMaterial, VatFadingFrom>(app);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stands in for `VatFadingFrom`, which only `bevy_open_vat` can insert.
+    #[derive(Component)]
+    struct TestMaterialProxy(Handle<StandardMaterial>);
+
+    impl ProxiedMaterial<StandardMaterial> for TestMaterialProxy {
+        fn material(&self) -> &Handle<StandardMaterial> {
+            &self.0
+        }
+    }
+
+    /// What `bevy_open_vat` does as a mesh starts fading.
+    fn apply_proxy_material(app: &mut App, mesh: Entity) {
+        let material = material_of(app, mesh);
+        app.world_mut()
+            .entity_mut(mesh)
+            .remove::<MeshMaterial3d<StandardMaterial>>()
+            .insert(TestMaterialProxy(material));
+    }
 
     fn alpha(alpha: f32) -> EntityAlpha {
         EntityAlpha::new(alpha).unwrap()
@@ -331,7 +397,7 @@ mod tests {
                 Update,
                 (
                     update_translucent_variants::<StandardMaterial>,
-                    apply_entity_alpha::<StandardMaterial>,
+                    apply_entity_alpha::<StandardMaterial, TestMaterialProxy>,
                 )
                     .chain(),
             );
@@ -406,5 +472,48 @@ mod tests {
         let variants = app.world().resource::<TranslucentVariants<StandardMaterial>>();
         assert_eq!(variants.derived.get(&variant.id()).map(|(src, _)| *src), Some(second.id()));
         assert_eq!(app.world().get::<TranslucentSource<StandardMaterial>>(mesh).unwrap().0, second);
+    }
+
+    #[test]
+    fn meshes_with_proxied_materials_get_variants() {
+        let mut app = app();
+        let source = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let root = app.world_mut().spawn(alpha(0.25)).id();
+        let mesh = app.world_mut().spawn((MeshMaterial3d(source.clone()), ChildOf(root))).id();
+        // Another entity, whose alpha changes swap variants (and so drop unused ones).
+        let other_root = app.world_mut().spawn(alpha(0.75)).id();
+        let other =
+            app.world_mut().spawn((MeshMaterial3d(source.clone()), ChildOf(other_root))).id();
+        app.update();
+        let quarter = material_of(&app, mesh);
+        apply_proxy_material(&mut app, mesh);
+
+        // The swapped-out variant is still in use, so it isn't dropped.
+        app.world_mut().entity_mut(other_root).insert(alpha(0.5));
+        app.update();
+        assert_ne!(material_of(&app, other), source);
+        let variants = app.world().resource::<TranslucentVariants<StandardMaterial>>();
+        assert!(variants.is_variant(quarter.id()));
+
+        // A new alpha is inserted as the mesh's material, for the owner of the swapped-out one
+        // to take, and is made from the source, not from the variant.
+        app.world_mut().entity_mut(root).insert(alpha(0.5));
+        app.update();
+        let half = material_of(&app, mesh);
+        assert_ne!(half, quarter);
+        let variants = app.world().resource::<TranslucentVariants<StandardMaterial>>();
+        assert_eq!(variants.derived.get(&half.id()).map(|(src, _)| *src), Some(source.id()));
+        assert!(variants.is_variant(half.id()), "kept although only inserted by a command");
+        assert_eq!(app.world().get::<TranslucentSource<StandardMaterial>>(mesh).unwrap().0, source);
+
+        // Becoming opaque while swapped out inserts the source.
+        apply_proxy_material(&mut app, mesh);
+        app.world_mut().entity_mut(root).remove::<EntityAlpha>();
+        app.update();
+        assert_eq!(material_of(&app, mesh), source);
+        assert!(app.world().get::<TranslucentSource<StandardMaterial>>(mesh).is_none());
     }
 }

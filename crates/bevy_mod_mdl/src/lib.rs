@@ -42,7 +42,7 @@ use std::{collections::HashSet, io};
 
 pub use qbsp::Palette;
 
-pub use bevy_open_vat::material::VatStandardMaterial;
+pub use bevy_open_vat::{blend::VatFadingFrom, material::VatStandardMaterial};
 
 pub use crate::anim::{MdlAnimPlayer, MdlInterpolation, MdlNoLerp};
 

@@ -251,9 +251,6 @@ opt-level = 3
 opt-level = 3
 
 [patch.crates-io]
-# Animation blending (https://github.com/HK416/bevy_open_vat/pull/1) is on `dev`, unreleased.
-bevy_open_vat = { git = "https://github.com/HK416/bevy_open_vat", branch = "dev" }
-
 # See https://github.com/bevyengine/bevy/pull/26872
 bevy = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_a11y = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
