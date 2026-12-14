@@ -409,6 +409,6 @@ fn configure_client(client: &mut EntityWorldMut, stuff_cmds: Vec<Cmd>) {
         );
 
     if let Some(mut pending) = client.get_mut::<PendingCommands>() {
-        pending.push_back(Cmd::parse("exec quake.rc").unwrap());
+        pending.push_sequence([Cmd::parse("exec quake.rc").unwrap()]);
     }
 }

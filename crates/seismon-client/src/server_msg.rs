@@ -370,6 +370,8 @@ impl ServerMsgCtx<'_, '_> {
         .write_commands(worldspawn, &mut self.commands);
     }
 
+    /// Runs commands sent with `stufftext`. They all run in one stream, as QuakeC can split a
+    /// command across several `stuffcmd`s, or `wait` in one and expect the next to be delayed.
     pub fn stuff_text(&mut self, text: QString) {
         let Some(text) = self.conn.stuff_text.push(&text.to_str()) else {
             return;
@@ -378,9 +380,8 @@ impl ServerMsgCtx<'_, '_> {
         let commands = bevy_mod_commands::parse::commands(&text);
         match commands {
             Ok(("", parsed)) => {
-                for command in parsed {
-                    self.commands.trigger(RunCmd::new(*self.client, command));
-                }
+                self.commands
+                    .trigger(RunCmd::sequence(*self.client, parsed).in_stream::<StuffTextStream>());
             }
             Ok((rest, _)) => {
                 warn!("Failed to parse `stufftext` (remaining text: {rest:?})");
@@ -451,3 +452,7 @@ impl ServerMsgCtx<'_, '_> {
         }
     }
 }
+
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands sent by the server with
+/// `stufftext`.
+pub struct StuffTextStream;

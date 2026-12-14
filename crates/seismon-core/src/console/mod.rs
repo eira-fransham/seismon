@@ -1,9 +1,11 @@
-use std::{collections::HashMap, fmt, io, marker::PhantomData, mem, time::Duration};
+use std::{
+    collections::HashMap, fmt, io, marker::PhantomData, mem, ops::ControlFlow, time::Duration,
+};
 
 use bevy::{asset::AssetLoader, prelude::*};
 use bevy_mod_commands::{
-    AsCName, CName, Cmd, CommandsPlugin, CvarValue, LowercaseStr, OutputType, PendingCommands,
-    RegisterCmdExt as _, Registry, clap::Parser,
+    AsCName, CName, Cmd, CommandIncomplete, CommandsPlugin, CvarValue, ExecResult, LowercaseStr,
+    OutputType, PendingCommands, RegisterCmdExt as _, Registry, clap::Parser,
 };
 use lined::{
     DefaultWordDivider, Editor, EditorContext, Emacs, Key, KeyBindings, KeyMap as _, Prompt, Tty,
@@ -169,6 +171,25 @@ impl Plugin for SeismonConsoleCorePlugin {
 /// Registers the commands that every Seismon console has, e.g. `stuffcmds`.
 pub fn register_core_commands(registry: &mut EntityWorldMut) {
     #[derive(Parser)]
+    #[command(
+        name = "wait",
+        about = "Pause these commands for a number of frames (default 1) or a time (e.g. 100ms)"
+    )]
+    struct Wait {
+        #[arg(allow_negative_numbers = true)]
+        duration: Option<String>,
+    }
+
+    registry.command(|In((_, Wait { duration })): In<(Entity, Wait)>, time: Res<Time<Real>>| {
+        let (until, error) = WaitUntil::parse(duration.as_deref(), time.elapsed());
+        CommandIncomplete {
+            context: Box::new(WaitState { until, error }),
+            system: continue_wait,
+            marker: PhantomData,
+        }
+    });
+
+    #[derive(Parser)]
     #[command(name = "stuffcmds", about = "Run the commands from the CLI input arguments")]
     struct StuffCmdsArgs;
 
@@ -183,6 +204,67 @@ pub fn register_core_commands(registry: &mut EntityWorldMut) {
             }
         },
     );
+}
+
+/// When a `wait` ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum WaitUntil {
+    /// After this many more frames.
+    Frames(u32),
+    /// Once [`Time<Real>`] reaches this elapsed time, so that it isn't paused with the game.
+    Elapsed(Duration),
+}
+
+impl WaitUntil {
+    /// Parses `wait`'s argument: a number of frames, or a duration in `humantime`'s format (e.g.
+    /// `100ms`). With no argument, it waits one frame, like Quake. Anything else also waits one
+    /// frame, so that the commands still run in order, with an error to print.
+    fn parse(arg: Option<&str>, now: Duration) -> (Self, Option<String>) {
+        let Some(arg) = arg else {
+            return (Self::Frames(1), None);
+        };
+        if let Ok(frames) = arg.parse::<u32>() {
+            return (Self::Frames(frames), None);
+        }
+        if arg.parse::<i64>().is_err()
+            && let Ok(duration) = humantime::parse_duration(arg)
+        {
+            return (Self::Elapsed(now + duration), None);
+        }
+        (
+            Self::Frames(1),
+            Some(format!(
+                "wait: expected a number of frames or a duration (e.g. 100ms), not {arg:?}"
+            )),
+        )
+    }
+}
+
+/// A `wait` that hasn't ended yet.
+struct WaitState {
+    until: WaitUntil,
+    /// Printed when the wait ends.
+    error: Option<String>,
+}
+
+/// Runs once per frame after `wait` starts, until it ends. Like every command that takes more
+/// than one frame, `wait` pauses at least until the next frame, so `wait 0` is the same as `wait`.
+fn continue_wait(
+    In((_, mut state)): In<(Entity, Box<WaitState>)>,
+    time: Res<Time<Real>>,
+) -> ControlFlow<ExecResult, Box<WaitState>> {
+    let done = match &mut state.until {
+        WaitUntil::Frames(frames) => {
+            *frames = frames.saturating_sub(1);
+            *frames == 0
+        }
+        WaitUntil::Elapsed(at) => time.elapsed() >= *at,
+    };
+    if done {
+        ControlFlow::Break(state.error.take().map(ExecResult::from).unwrap_or_default())
+    } else {
+        ControlFlow::Continue(state)
+    }
 }
 
 #[derive(Asset, Reflect)]
@@ -618,5 +700,89 @@ mod tests {
             [("viewsize".into(), CvarValue::from("120"))]
         );
         assert!(changed_cvars(&registry, names, &mut sent).is_empty());
+    }
+
+    #[test]
+    fn wait_argument() {
+        let now = Duration::from_secs(10);
+        let parse = |arg| WaitUntil::parse(arg, now);
+
+        assert_eq!(parse(None), (WaitUntil::Frames(1), None));
+        assert_eq!(parse(Some("3")), (WaitUntil::Frames(3), None));
+        assert_eq!(
+            parse(Some("100ms")),
+            (WaitUntil::Elapsed(now + Duration::from_millis(100)), None)
+        );
+        assert_eq!(
+            parse(Some("1s 500ms")).0,
+            WaitUntil::Elapsed(now + Duration::from_millis(1500))
+        );
+        for bad in ["-1", "soon", "1.5"] {
+            let (until, error) = parse(Some(bad));
+            assert_eq!(until, WaitUntil::Frames(1), "{bad}");
+            assert!(error.is_some(), "{bad}");
+        }
+    }
+
+    /// An app with a console that has the core commands and a cvar `x`, advancing real time by
+    /// 20ms each frame.
+    fn wait_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((bevy::time::TimePlugin, CommandsPlugin::new())).insert_resource(
+            bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)),
+        );
+        let mut console = app.world_mut().spawn(PendingCommands::new());
+        register_core_commands(&mut console);
+        let console = console.cvar("x", "0", "").id();
+        app.update();
+        (app, console)
+    }
+
+    fn x(app: &App, console: Entity) -> i32 {
+        app.world().get::<Registry>(console).unwrap().read_cvar("x").unwrap()
+    }
+
+    #[test]
+    fn wait_frames() {
+        let (mut app, console) = wait_app();
+        app.world_mut()
+            .trigger(bevy_mod_commands::RunCmd::parse_many(console, "x 1; wait 3; x 2").unwrap());
+
+        app.update();
+        assert_eq!(x(&app, console), 1);
+        for _ in 0..2 {
+            app.update();
+            assert_eq!(x(&app, console), 1);
+        }
+        app.update();
+        assert_eq!(x(&app, console), 2);
+    }
+
+    #[test]
+    fn wait_without_argument_waits_one_frame() {
+        let (mut app, console) = wait_app();
+        app.world_mut()
+            .trigger(bevy_mod_commands::RunCmd::parse_many(console, "x 1; wait; x 2").unwrap());
+
+        app.update();
+        assert_eq!(x(&app, console), 1);
+        app.update();
+        assert_eq!(x(&app, console), 2);
+    }
+
+    #[test]
+    fn wait_duration() {
+        let (mut app, console) = wait_app();
+        app.world_mut().trigger(
+            bevy_mod_commands::RunCmd::parse_many(console, "x 1; wait 50ms; x 2").unwrap(),
+        );
+
+        // 20ms per frame, so 40ms after the frame `wait` ran in, it is still waiting.
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(x(&app, console), 1);
+        }
+        app.update();
+        assert_eq!(x(&app, console), 2);
     }
 }

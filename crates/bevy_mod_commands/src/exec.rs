@@ -2,7 +2,7 @@ use std::{any::Any, collections::VecDeque, marker::PhantomData, ops::ControlFlow
 
 use bevy_ecs::{
     component::Component,
-    entity::{Entity, EntityHashMap},
+    entity::Entity,
     event::EntityEvent,
     hierarchy::ChildOf,
     message::{Message, Messages},
@@ -12,10 +12,11 @@ use bevy_ecs::{
     world::World,
 };
 use bevy_log::{error, info, warn};
+use hashbrown::HashMap;
 
 use crate::{
-    CName, Cmd, CmdKind, CmdName, CommandImpl, ConsoleError, CvarValue, Registry, RunCmd, Text,
-    Trigger, UnhandledCmd,
+    CName, Cmd, CmdKind, CmdName, CmdStream, CommandImpl, ConsoleError, CvarValue, Registry,
+    RunCmd, Text, Trigger, UnhandledCmd,
     registry::{ActionSystem, BuiltinSystem, EqHack, OnSetCvarSystem, UnhandledSystem},
 };
 
@@ -212,14 +213,33 @@ impl From<()> for ExecResult {
     }
 }
 
-/// Commands queued for execution, in order.
+/// Identifies a sequence in a [`PendingCommands`].
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct SequenceId(u64);
+
+/// Commands that run in order, e.g. the commands bound to a key.
+#[derive(Debug)]
+struct Sequence {
+    id: SequenceId,
+    stream: Option<CmdStream>,
+    queue: VecDeque<Cmd>,
+}
+
+/// Commands queued for execution, as sequences that run alongside each other.
+///
+/// Each sequence runs in order, but when one pauses (e.g. for `wait`), the others carry on, like
+/// in the Source engine rather than Quake's single command buffer. Each frame, the sequences run
+/// oldest first.
 ///
 /// The entity holding this is the *caller* of the commands queued on it. Commands are queued by
 /// triggering [`RunCmd`] on the entity, and run against the [`Registry`] on the entity or on its
 /// nearest [`ChildOf`] ancestor with one (see [`CmdRegistry`]).
-#[derive(Component, Default)]
+#[derive(Component, Default, Debug)]
 pub struct PendingCommands {
-    queue: VecDeque<Cmd>,
+    sequences: VecDeque<Sequence>,
+    next_id: u64,
+    /// The sequence that is running, which [`PendingCommands::push_front`] queues in.
+    current: Option<SequenceId>,
 }
 
 impl PendingCommands {
@@ -227,30 +247,79 @@ impl PendingCommands {
         Self::default()
     }
 
-    /// Queues `cmd` to run after the commands that are already queued.
-    pub fn push_back(&mut self, cmd: Cmd) {
-        self.queue.push_back(cmd);
+    fn new_id(&mut self) -> SequenceId {
+        let id = SequenceId(self.next_id);
+        self.next_id += 1;
+        id
     }
 
-    /// Queues `cmd` to run before the commands that are already queued.
+    /// Queues `cmds` as a new sequence.
+    pub fn push_sequence(&mut self, cmds: impl IntoIterator<Item = Cmd>) {
+        let id = self.new_id();
+        self.sequences.push_back(Sequence { id, stream: None, queue: cmds.into_iter().collect() });
+    }
+
+    /// Queues `cmds` at the end of the sequence for `stream`, starting one if there is none.
+    pub fn push_to_stream(&mut self, stream: CmdStream, cmds: impl IntoIterator<Item = Cmd>) {
+        match self.sequences.iter_mut().find(|seq| seq.stream == Some(stream)) {
+            Some(seq) => seq.queue.extend(cmds),
+            None => {
+                let id = self.new_id();
+                self.sequences.push_back(Sequence {
+                    id,
+                    stream: Some(stream),
+                    queue: cmds.into_iter().collect(),
+                });
+            }
+        }
+    }
+
+    /// Queues `cmd` to run next in the sequence that is running, e.g. to run the commands of an
+    /// alias or a config file before the rest of the sequence that ran it. If no sequence is
+    /// running, it is queued as a new sequence that runs before the others.
     pub fn push_front(&mut self, cmd: Cmd) {
-        self.queue.push_front(cmd);
+        let current = self.current.and_then(|id| self.sequences.iter_mut().find(|s| s.id == id));
+        match current {
+            Some(seq) => seq.queue.push_front(cmd),
+            None => {
+                let id = self.new_id();
+                self.sequences.push_front(Sequence { id, stream: None, queue: [cmd].into() });
+            }
+        }
     }
 
-    pub fn pop_front(&mut self) -> Option<Cmd> {
-        self.queue.pop_front()
-    }
-
+    /// Whether no commands are queued. A sequence may still be paused, e.g. by `wait`, with
+    /// nothing queued after the pause.
     pub fn is_empty(&self) -> bool {
-        self.queue.is_empty()
+        self.sequences.iter().all(|seq| seq.queue.is_empty())
+    }
+
+    /// Whether there are no sequences, including paused ones.
+    #[cfg(test)]
+    pub(crate) fn sequences_is_empty(&self) -> bool {
+        self.sequences.is_empty()
+    }
+
+    /// Removes every queued command.
+    pub(crate) fn drain(&mut self) -> impl Iterator<Item = Cmd> + '_ {
+        self.sequences.drain(..).flat_map(|seq| seq.queue)
+    }
+
+    fn sequence_mut(&mut self, id: SequenceId) -> Option<&mut Sequence> {
+        self.sequences.iter_mut().find(|seq| seq.id == id)
     }
 }
 
 /// Queues each [`RunCmd`] on its target's [`PendingCommands`].
 pub(crate) fn queue_run_cmd(run: On<RunCmd>, mut pending: Query<&mut PendingCommands>) {
-    match pending.get_mut(run.entity) {
-        Ok(mut pending) => pending.push_back(run.cmd.clone()),
-        Err(_) => warn!("Command {} sent to {} with no command queue", run.cmd, run.entity),
+    let Ok(mut pending) = pending.get_mut(run.entity) else {
+        warn!("Commands sent to {} with no command queue", run.entity);
+        return;
+    };
+    let cmds = run.cmds.iter().cloned();
+    match run.stream {
+        Some(stream) => pending.push_to_stream(stream, cmds),
+        None => pending.push_sequence(cmds),
     }
 }
 
@@ -299,7 +368,7 @@ impl CmdRegistry<'_, '_> {
 pub(crate) fn execute_console(
     world: &mut World,
     caller_query: &mut QueryState<Entity, With<PendingCommands>>,
-    mut running: Local<EntityHashMap<ErasedCommandIncomplete>>,
+    mut running: Local<Running>,
     // Only kept to reuse the allocation.
     mut callers: Local<Vec<Entity>>,
 ) {
@@ -309,21 +378,21 @@ pub(crate) fn execute_console(
 
     callers.clear();
     callers.extend(caller_query.iter(world));
-    running.retain(|caller, _| callers.contains(caller));
+    running.retain(|(caller, _), _| callers.contains(caller));
 
     for &caller in callers.iter() {
         // Checked here, as an earlier caller's commands can queue commands for later callers.
-        let idle = !running.contains_key(&caller)
-            && world.get::<PendingCommands>(caller).is_none_or(|pending| pending.is_empty());
+        let idle = world.get::<PendingCommands>(caller).is_none_or(|p| p.sequences.is_empty());
         if idle {
             continue;
         }
 
         let Some(registry) = registry_entity(world, caller) else {
             let mut pending = world.get_mut::<PendingCommands>(caller).expect("Queried above");
-            while let Some(cmd) = pending.pop_front() {
+            for cmd in pending.drain() {
                 warn!("Can't run {cmd}: {caller} has no registry");
             }
+            running.retain(|(running_caller, _), _| *running_caller != caller);
             continue;
         };
 
@@ -364,33 +433,84 @@ pub(crate) fn execute_console(
     }
 }
 
-/// Runs the commands queued on `caller` against the [`Registry`] on `registry`, until the queue is
-/// empty or a command needs to wait for the next frame.
+/// Commands that haven't finished yet, by caller and sequence.
+type Running = HashMap<(Entity, SequenceId), ErasedCommandIncomplete>;
+
+/// Runs each sequence queued on `caller` against the [`Registry`] on `registry`, oldest first,
+/// until it is empty or pauses until a later frame. Sequences queued while this runs, e.g. by a
+/// command, also run.
 fn execute_queue(
     world: &mut World,
     caller: Entity,
     registry: Entity,
-    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+    running: &mut Running,
+    changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
+    outputs: &mut Vec<CommandOutput>,
+    mut unhandled: Option<&mut Vec<UnhandledCmd>>,
+) {
+    let mut index = 0;
+    // The caller may have been despawned by a previous command.
+    while let Some(id) =
+        world.get::<PendingCommands>(caller).and_then(|p| p.sequences.get(index)).map(|s| s.id)
+    {
+        execute_sequence(
+            world,
+            (caller, id),
+            registry,
+            running,
+            changed_cvars,
+            outputs,
+            unhandled.as_deref_mut(),
+        );
+
+        let Some(mut pending) = world.get_mut::<PendingCommands>(caller) else {
+            break;
+        };
+        // A command can queue a sequence in front of this one, so find it again.
+        let Some(pos) = pending.sequences.iter().position(|seq| seq.id == id) else {
+            continue;
+        };
+        if pending.sequences[pos].queue.is_empty() && !running.contains_key(&(caller, id)) {
+            pending.sequences.remove(pos);
+            index = pos;
+        } else {
+            index = pos + 1;
+        }
+    }
+}
+
+/// Runs the sequence `id` on `caller` until it is empty or pauses until a later frame.
+fn execute_sequence(
+    world: &mut World,
+    key @ (caller, id): (Entity, SequenceId),
+    registry: Entity,
+    running: &mut Running,
     changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
     outputs: &mut Vec<CommandOutput>,
     mut unhandled: Option<&mut Vec<UnhandledCmd>>,
 ) {
     let mut alias_expansions = 0;
 
+    let Some(mut pending) = world.get_mut::<PendingCommands>(caller) else {
+        return;
+    };
+    pending.current = Some(id);
+
     loop {
-        let step = if let Some(cmd) = running.remove(&caller) {
-            run_continuation(world, caller, cmd, running)
+        let step = if let Some(cmd) = running.remove(&key) {
+            run_continuation(world, key, cmd, running)
         } else {
             // The caller may have been despawned by a previous command.
-            let Some(cmd) =
-                world.get_mut::<PendingCommands>(caller).and_then(|mut p| p.pop_front())
+            let Some(cmd) = world
+                .get_mut::<PendingCommands>(caller)
+                .and_then(|mut p| p.sequence_mut(id)?.queue.pop_front())
             else {
                 break;
             };
 
             run_command(
                 world,
-                caller,
+                key,
                 registry,
                 cmd,
                 running,
@@ -400,7 +520,7 @@ fn execute_queue(
             )
         };
 
-        // `Break` stops running `caller`'s queue until the next frame.
+        // `Break` pauses the sequence until the next frame.
         let ControlFlow::Continue(ExecResult { output, output_ty }) = step else {
             break;
         };
@@ -408,15 +528,19 @@ fn execute_queue(
             outputs.push(CommandOutput { caller, output, output_ty });
         }
     }
+
+    if let Some(mut pending) = world.get_mut::<PendingCommands>(caller) {
+        pending.current = None;
+    }
 }
 
 /// Runs the next step of a command that didn't finish on an earlier frame. Breaks if it still
 /// hasn't finished.
 fn run_continuation(
     world: &mut World,
-    caller: Entity,
+    key @ (caller, _): (Entity, SequenceId),
     cmd: ErasedCommandIncomplete,
-    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+    running: &mut Running,
 ) -> ControlFlow<(), ExecResult> {
     let Ok(result) = world.run_system_with(cmd.system, (caller, cmd.context)) else {
         error!("Failure while running command continuation");
@@ -426,13 +550,13 @@ fn run_continuation(
     match result {
         ErasedBuiltinSystemReturn::Continue(context) => {
             running.insert(
-                caller,
+                key,
                 CommandIncomplete { context, system: cmd.system, marker: PhantomData },
             );
             ControlFlow::Break(())
         }
         ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
-            running.insert(caller, command_incomplete);
+            running.insert(key, command_incomplete);
             ControlFlow::Break(())
         }
         ErasedBuiltinSystemReturn::Done(result) => ControlFlow::Continue(result),
@@ -445,10 +569,10 @@ fn run_continuation(
 #[expect(clippy::too_many_arguments, reason = "The state of `execute_queue`, passed down")]
 fn run_command(
     world: &mut World,
-    caller: Entity,
+    key @ (caller, _): (Entity, SequenceId),
     registry: Entity,
     Cmd(CmdName { name, trigger }, args): Cmd,
-    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+    running: &mut Running,
     changed_cvars: &mut Vec<(EqHack<OnSetCvarSystem>, CvarValue)>,
     unhandled: Option<&mut Vec<UnhandledCmd>>,
     alias_expansions: &mut u32,
@@ -495,7 +619,7 @@ fn run_command(
         .into(),
         (None, CmdKind::Builtin(cmd)) => {
             let cmd = *cmd;
-            return run_builtin(world, caller, &name, cmd, args, running);
+            return run_builtin(world, key, &name, cmd, args, running);
         }
         (Some(_), CmdKind::Builtin(_)) => {
             format!("{name} is a command, and cannot be invoked with +/-").into()
@@ -568,11 +692,11 @@ fn run_cvar(
 /// frame before anything else queued on `caller`.
 fn run_builtin(
     world: &mut World,
-    caller: Entity,
+    key @ (caller, _): (Entity, SequenceId),
     name: &CName,
     cmd: BuiltinSystem,
     args: Box<[CName]>,
-    running: &mut EntityHashMap<ErasedCommandIncomplete>,
+    running: &mut Running,
 ) -> ControlFlow<(), ExecResult> {
     let Ok(result) = world.run_system_with(cmd, (caller, args)) else {
         error!("Failure while running command \"{name}\"");
@@ -584,7 +708,7 @@ fn run_builtin(
             panic!("Misconfigured command: returned `Continue` without a first continuation")
         }
         ErasedBuiltinSystemReturn::ContinueWith(command_incomplete) => {
-            running.insert(caller, command_incomplete);
+            running.insert(key, command_incomplete);
             ControlFlow::Break(())
         }
         ErasedBuiltinSystemReturn::Done(result) => ControlFlow::Continue(result),
@@ -631,7 +755,7 @@ fn run_unhandled(
     }
 }
 
-/// The most aliases that one run of [`execute_queue`] expands, so that an alias that runs itself
+/// The most aliases that one run of [`execute_sequence`] expands, so that an alias that runs itself
 /// can't hang the game. Vanilla Quake has no limit.
 const MAX_ALIAS_EXPANSIONS: u32 = 4096;
 

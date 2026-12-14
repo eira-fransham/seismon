@@ -58,6 +58,10 @@ pub(super) struct LocalPause {
     pub client_id: usize,
 }
 
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands that hosts send to the server, so
+/// that they run in the order they were sent even if one runs over several frames.
+struct HostCmdStream;
+
 /// The [`LocalClientRequest::RunCmd`]s that a server has received from each host, and how many of those
 /// it has reported as handled.
 #[derive(Component, Default, Debug)]
@@ -98,7 +102,7 @@ fn handle_host_requests(world: &mut World) {
                     server_entity.get_mut::<LocalClientCommands>().expect("Inserted above");
                 *commands.received.entry(host).or_default() += 1;
 
-                world.trigger(RunCmd::new(server, cmd));
+                world.trigger(RunCmd::new(server, cmd).in_stream::<HostCmdStream>());
             }
             LocalClientRequest::Shutdown { server } => {
                 let runs_session = world.get_resource::<Session>().map(Session::server);

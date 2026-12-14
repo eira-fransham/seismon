@@ -25,6 +25,7 @@ clap.workspace = true
 event-listener.workspace = true
 futures.workspace = true
 futures-byteorder.workspace = true
+humantime.workspace = true
 inventory = { workspace = true, optional = true }
 itertools.workspace = true
 qbsp.workspace = true

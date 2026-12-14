@@ -236,6 +236,10 @@ impl ClientMessageQueue {
 
 const NUM_SPAWN_PARAMS: usize = 16;
 
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands that a client sends to the server,
+/// on the client's entity, so that they run in the order the client sent them.
+pub struct ClientStringCmdStream;
+
 /// A client connected to a server, in a [`ClientSlots`] slot.
 ///
 /// This lives on its own entity, which is a child of the [`Server`] entity and has its own
@@ -1578,7 +1582,9 @@ pub mod systems {
                                 warn!("client {client_id}: `{name}` sent before signing on");
                                 continue;
                             };
-                            world.trigger(RunCmd::new(client, cmd));
+                            world.trigger(
+                                RunCmd::new(client, cmd).in_stream::<ClientStringCmdStream>(),
+                            );
                         }
                     }
                     cmd @ ClientCmd::Move { .. } => {

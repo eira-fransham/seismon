@@ -363,10 +363,13 @@ pub fn local_cmd(world: &mut World, console: Entity, text: &[u8]) {
         }
     };
 
-    for cmd in cmds {
-        world.trigger(cmd);
-    }
+    // All `localcmd` text runs in one stream, so that a `wait` delays the commands of later
+    // `localcmd`s, as in Quake.
+    world.trigger(cmds.in_stream::<LocalCmdStream>());
 }
+
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands queued with `localcmd`.
+pub struct LocalCmdStream;
 
 /// Formats a float in the format expected by QuakeC.
 ///

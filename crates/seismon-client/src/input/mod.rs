@@ -250,12 +250,10 @@ pub mod systems {
                     console_out.print(ConsoleInput::PROMPT, &wall_time);
                     console_out.println(&cmd, &wall_time);
 
-                    let cmd = Cmd::parse(&cmd);
-
-                    match cmd {
-                        Ok(cmd) => {
-                            run_cmds.write(cmd);
-                        }
+                    // The line runs as one sequence.
+                    match bevy_mod_commands::parse::commands(&cmd) {
+                        Ok((rest, cmds)) if rest.trim().is_empty() => run_cmds.write_batch(cmds),
+                        Ok((rest, _)) => warn!("Console error: couldn't parse {rest:?}"),
                         Err(e) => warn!("Console error: {}", e),
                     }
                 }

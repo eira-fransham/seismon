@@ -212,15 +212,16 @@ impl ClientCommands<'_, '_> {
         *self.client
     }
 
+    /// Runs `cmd` as a sequence of its own.
     pub fn write(&mut self, cmd: Cmd) {
-        let client = *self.client;
-        self.commands.trigger(RunCmd::new(client, cmd));
+        self.write_batch([cmd]);
     }
 
+    /// Runs `cmds` as one sequence, which a `wait` in another sequence (e.g. one started by an
+    /// earlier key press) doesn't delay.
     pub fn write_batch(&mut self, cmds: impl IntoIterator<Item = Cmd>) {
-        for cmd in cmds {
-            self.write(cmd);
-        }
+        let client = *self.client;
+        self.commands.trigger(RunCmd::sequence(client, cmds));
     }
 }
 
