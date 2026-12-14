@@ -1279,7 +1279,10 @@ mod systems {
 }
 
 mod observers {
-    use bevy::ecs::system::{IntoObserverSystem, ObserverSystem};
+    use bevy::{
+        ecs::system::{IntoObserverSystem, ObserverSystem},
+        log::info,
+    };
 
     use super::*;
 
@@ -1308,7 +1311,7 @@ mod observers {
                 };
 
                 let Ok(HasHud(hud_root)) = hud_owners.get(*owner) else {
-                    error!("Weapon owner has no HUD");
+                    warn!("Weapon owner has no HUD");
                     return;
                 };
 
@@ -1351,23 +1354,23 @@ mod observers {
         let new_ammo = trigger.entity;
 
         let Ok(ammo) = ammos.get(new_ammo) else {
-            error!("Invalid ammo");
+            info!("Invalid ammo");
             return;
         };
 
         let Ok(InventoryItem { owner }) = owners.get(new_ammo) else {
-            error!("Ammo added that does not have an owner");
+            info!("Ammo added that does not have an owner");
             return;
         };
 
         let Ok(HasHud(hud_root)) = hud_owners.get(*owner) else {
-            error!("Ammo owner has no HUD");
+            info!("Ammo owner has no HUD");
             return;
         };
 
         let Ok(HudContainers { container: ammo_container, .. }) = ammo_containers.get(*hud_root)
         else {
-            error!("HUD has no containers");
+            info!("HUD has no containers");
             return;
         };
 

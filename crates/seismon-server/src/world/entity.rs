@@ -147,10 +147,6 @@ impl EntPlayer {
 
 /// Vectors stored by the engine have invalid values zeroed, as Quake's `put_vector` did.
 fn store_vector(v: Vec3) -> Vec3 {
-    if v.to_array().iter().any(|v| !v.is_finite()) {
-        error!("Tried to store NaN");
-    }
-
     limit_vec3(v, None)
 }
 

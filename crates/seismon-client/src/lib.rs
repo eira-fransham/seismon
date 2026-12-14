@@ -714,6 +714,41 @@ pub struct MoveVars {
     cl_backspeed: f32,
     #[serde(rename(deserialize = "cl_movespeedkey"))]
     cl_movespeedkey: f32,
+    #[serde(rename(deserialize = "cl_yawspeed"))]
+    cl_yawspeed: f32,
+    #[serde(rename(deserialize = "cl_pitchspeed"))]
+    cl_pitchspeed: f32,
+    #[serde(rename(deserialize = "cl_anglespeedkey"))]
+    cl_anglespeedkey: f32,
+}
+
+/// Turns the view with the keyboard (`+left`, `+right`, `+lookup`, `+lookdown`, and `+forward`
+/// and `+back` while `+klook` is held), for `frame_time` seconds. `pressed` says whether an
+/// action is held.
+///
+/// Equivalent to `CL_AdjustAngles`, except that pitch is limited to the same range as mouse look.
+fn adjust_angles(
+    pressed: impl Fn(&str) -> bool,
+    frame_time: f32,
+    look_angles: &mut QAngles,
+    move_vars: &MoveVars,
+) {
+    let axis = |positive: &str, negative: &str| pressed(positive) as i32 - pressed(negative) as i32;
+
+    let speed = if pressed("speed") { frame_time * move_vars.cl_anglespeedkey } else { frame_time };
+
+    if !pressed("strafe") {
+        look_angles.yaw_deg += speed * move_vars.cl_yawspeed * axis("left", "right") as f32;
+        look_angles.yaw_deg %= 360.;
+    }
+
+    // Positive pitch looks down.
+    let mut pitch = axis("lookdown", "lookup");
+    if pressed("klook") {
+        pitch += axis("back", "forward");
+    }
+    look_angles.pitch_deg =
+        (look_angles.pitch_deg + speed * move_vars.cl_pitchspeed * pitch as f32).clamp(-90., 90.);
 }
 
 #[derive(Clone, Debug)]
@@ -1381,6 +1416,13 @@ mod systems {
         ) -> Option<ClientCmd> {
             let mlook = registry.is_pressed("mlook");
 
+            adjust_angles(
+                |action| registry.is_pressed(action),
+                frame_time.as_secs_f32(),
+                look_angles,
+                &move_vars,
+            );
+
             let mut move_left = registry.is_pressed("moveleft");
             let mut move_right = registry.is_pressed("moveright");
             if registry.is_pressed("strafe") {
@@ -2040,6 +2082,41 @@ mod tests {
 
     use super::*;
     use seismon_core::net::EntityState;
+
+    #[test]
+    fn keyboard_turning() {
+        let vars = MoveVars {
+            cl_sidespeed: 400.,
+            cl_upspeed: 200.,
+            cl_forwardspeed: 400.,
+            cl_backspeed: 400.,
+            cl_movespeedkey: 2.,
+            cl_yawspeed: 140.,
+            cl_pitchspeed: 150.,
+            cl_anglespeedkey: 1.5,
+        };
+        let turn = |held: &[&str], frame_time: f32| {
+            let mut angles = QAngles::default();
+            adjust_angles(|action| held.contains(&action), frame_time, &mut angles, &vars);
+            (angles.yaw_deg, angles.pitch_deg)
+        };
+
+        // `+left` turns anticlockwise, and `+speed` scales it by `cl_anglespeedkey`.
+        assert_eq!(turn(&["left"], 0.5), (70., 0.));
+        assert_eq!(turn(&["right"], 0.5), (-70., 0.));
+        assert_eq!(turn(&["left", "speed"], 0.5), (105., 0.));
+        assert_eq!(turn(&["left", "right"], 0.5), (0., 0.));
+        // `+strafe` makes them strafe instead.
+        assert_eq!(turn(&["left", "strafe"], 0.5), (0., 0.));
+
+        assert_eq!(turn(&["lookup"], 0.2), (0., -30.));
+        assert_eq!(turn(&["lookdown"], 0.2), (0., 30.));
+        assert_eq!(turn(&["lookdown"], 10.), (0., 90.));
+        // `+forward` and `+back` only look up and down while `+klook` is held.
+        assert_eq!(turn(&["forward"], 0.2), (0., 0.));
+        assert_eq!(turn(&["forward", "klook"], 0.2), (0., -30.));
+        assert_eq!(turn(&["back", "klook"], 0.2), (0., 30.));
+    }
 
     #[test]
     fn new_connections_restart_sign_on() {

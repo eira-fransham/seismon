@@ -18,7 +18,7 @@ use dashmap::DashSet;
 
 use super::{
     QcValue, QcVmCtx,
-    ext::entities::edict_of,
+    ext::{entities::edict_of, strings::atof},
     qc_error,
     stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
     with_vm_ctx,
@@ -168,12 +168,12 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("cvar", |call: &mut QcCall, name: S| {
         with_vm_ctx(call, |ctx| {
             let name = String::from_utf8_lossy(string(&name)).into_owned();
-            let f: f32 = match ctx.registry()?.read_cvar(&name) {
-                Ok(f) => f,
+            let f = match ctx.registry()?.cvar_value(&name) {
+                Ok(value) => cvar_number(&value),
                 Err(ConsoleError::NoSuchCvar { .. })
                     if let Some(value) = ctx.fallback_cvar(&name) =>
                 {
-                    value.read().unwrap_or_default()
+                    cvar_number(value)
                 }
                 Err(e) => {
                     if !CVARS_WARNED.contains(&name) {
@@ -339,6 +339,14 @@ fn next_ent(ctx: &mut QcVmCtx<'_>, start: Entity) -> Entity {
     ctx.storage.next_edict(ctx.world, start).map(|(_, ent)| ent).unwrap_or(ctx.root)
 }
 
+/// A cvar's value as a number for QuakeC's `cvar`.
+///
+/// Like `Cvar_VariableValue`, this reads the number at the start of the value and ignores the
+/// rest, e.g. QuakeRally sets `teamplay` to "0?Rally1.2".
+fn cvar_number(value: &CvarValue) -> f32 {
+    atof(value.as_str().as_bytes())
+}
+
 /// Queues console commands on `console`, as `localcmd` does.
 ///
 /// Like `Cbuf_AddText`, text is buffered on `console` until it ends in a newline, as QuakeC often
@@ -392,6 +400,13 @@ pub fn vtos(v: Vec3) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cvar_reads_leading_number() {
+        assert_eq!(cvar_number(&CvarValue::from("0?Rally1.2")), 0.);
+        assert_eq!(cvar_number(&CvarValue::from("2.5")), 2.5);
+        assert_eq!(cvar_number(&CvarValue::from("not a number")), 0.);
+    }
 
     #[test]
     fn ftos_vtos_match_quake() {
