@@ -88,6 +88,6 @@ pub fn register_cvars(app: &mut EntityWorldMut) {
                     None => warn!("Invalid sys_ticrate {value:?}"),
                 }
             },
-            "Time between updates sent to clients, in seconds (0 to send every physics update)",
+            "Time between updates sent to remote clients, in seconds (0 to send every physics update). The local client of a listen server is sent every update",
         );
 }

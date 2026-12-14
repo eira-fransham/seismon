@@ -48,8 +48,9 @@ use seismon_core::{
     console::{ConsolePrint, SeismonConsoleCorePlugin, register_core_commands},
     math::angle_vectors,
     net::{
-        ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, MessageKind, NetProtocol,
-        NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage, ServerMessageBuf, ServerPayload,
+        ClientCmd, ClientMessage, ClientPayload, EntityState, FITZQUAKE, LOCAL_CLIENT_ID,
+        MessageKind, NetProtocol, NetProtocols, NqProtocolPlugin, ServerCmd, ServerMessage,
+        ServerMessageBuf, ServerPayload,
     },
 };
 use seismon_physics::player::{MoveCmd, PlayerVars};
@@ -445,6 +446,21 @@ impl Session {
     pub fn loading(&self) -> bool {
         matches!(&self.state, SessionState::Loading)
     }
+}
+
+/// Whether snapshots to the clients in `slots` are limited by the snapshot interval
+/// (`sys_ticrate`).
+///
+/// Like Quake, where `sys_ticrate` only limits the frame rate of a dedicated server, a client in
+/// the same process as the server ([`LOCAL_CLIENT_ID`]) is sent a snapshot every tick. Mods such
+/// as QuakeRally set `sys_ticrate` for their dedicated servers, and at their rates fast-moving
+/// entities move too far between snapshots for the client to interpolate them.
+///
+/// TODO: While a remote client is connected, the local client is limited too. Sending each
+/// client at its own rate needs the broadcasts and sounds from skipped ticks to be kept for each
+/// client.
+fn snapshots_throttled(mut slots: impl Iterator<Item = usize>) -> bool {
+    slots.any(|slot| slot != LOCAL_CLIENT_ID)
 }
 
 /// The slots, client entities and [`ClientActive`] state of the active clients of the current
@@ -2043,8 +2059,14 @@ pub mod systems {
             _ => false,
         };
 
-        // Physics runs every tick, but clients are only sent the results every so often.
-        if !send_diff || !world.resource_mut::<clock::ServerClock>().take_snapshot_due() {
+        if !send_diff {
+            return;
+        }
+
+        // Physics runs every tick, but remote clients are only sent the results every so often.
+        if snapshots_throttled(active_clients(world).map(|(slot, _, _)| slot))
+            && !world.resource_mut::<clock::ServerClock>().take_snapshot_due()
+        {
             return;
         }
 
@@ -2240,6 +2262,14 @@ pub mod systems {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_only_throttled_for_remote_clients() {
+        assert!(!snapshots_throttled([].into_iter()));
+        assert!(!snapshots_throttled([LOCAL_CLIENT_ID].into_iter()));
+        assert!(snapshots_throttled([LOCAL_CLIENT_ID, 1].into_iter()));
+        assert!(snapshots_throttled([2].into_iter()));
+    }
 
     #[test]
     fn host_pause_only_applies_to_a_lone_host_client() {
