@@ -183,10 +183,21 @@ impl BspLoaderConfig {
             let generic_material =
                 match special_textures::load_special_texture(&mut view, &material) {
                     Some(v) => v,
-                    None => GenericMaterial {
-                        handle: view.add_material(material).into(),
-                        properties: default(),
-                    },
+                    None => {
+                        // Ordinary surfaces draw their fullbright texels at full brightness.
+                        if let Some(fullbrights) = view.fullbrights() {
+                            material.base_color_texture = Some(fullbrights.base.clone());
+                            bevy_mod_mdl::apply_fullbrights(
+                                &mut material,
+                                fullbrights.glow.clone(),
+                            );
+                        }
+
+                        GenericMaterial {
+                            handle: view.add_material(material).into(),
+                            properties: default(),
+                        }
+                    }
                 };
 
             #[cfg(not(feature = "client"))]

@@ -4,6 +4,7 @@ mod irradiance_volume;
 mod lightmap;
 mod models;
 mod textures;
+pub use textures::FullbrightImages;
 
 use std::io;
 

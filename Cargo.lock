@@ -7906,6 +7906,7 @@ dependencies = [
  "bevy",
  "bevy_materialize",
  "bevy_mesh",
+ "bevy_mod_mdl",
  "bevy_reflect",
  "bevy_trenchbroom_macros",
  "bitvec",

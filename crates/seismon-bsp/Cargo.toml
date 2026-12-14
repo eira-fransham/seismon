@@ -55,6 +55,7 @@ serde = { version = "1", features = [
 ] } # serde isn't optional because bevy_materialize requires it anyway
 thiserror = "2"
 disjoint-sets = "0.4.2"
+bevy_mod_mdl = { workspace = true, optional = true }
 qbsp = { version = "0.17", features = [
     "bevy_reflect",
     "serde",
@@ -73,7 +74,7 @@ smol = "2"
 
 [features]
 default = ["client", "documentation"]
-client = ["bevy/bevy_pbr", "bevy_materialize/bevy_pbr"]
+client = ["bevy/bevy_pbr", "bevy_materialize/bevy_pbr", "dep:bevy_mod_mdl"]
 physics-integration = []
 avian_f32 = ["physics-integration", "dep:avian3d", "avian3d/parry-f32"]
 avian_f64 = [

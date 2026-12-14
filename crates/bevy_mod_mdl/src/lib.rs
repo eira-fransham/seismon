@@ -1,6 +1,7 @@
 use crate::model::ModelFlags;
 use bevy_app::{Plugin, PostUpdate, Update};
 use bevy_asset::{Asset, AssetApp, AssetId, AssetLoader, Assets, Handle, RenderAssetUsages};
+use bevy_color::LinearRgba;
 use bevy_ecs::{
     change_detection::{DetectChangesMut as _, Mut},
     component::Component,
@@ -338,6 +339,72 @@ pub fn fullbright_fraction(indices: &[u8]) -> f32 {
     fullbright as f32 / indices.len() as f32
 }
 
+/// A palette-indexed texture split into its lit and fullbright parts, like FitzQuake's
+/// `TEXPREF_NOBRIGHT` and `TEXPREF_FULLBRIGHT` textures.
+pub struct PaletteLayers {
+    /// The texture with its fullbright texels black, to be lit as usual.
+    pub base: Image,
+    /// Only the fullbright texels, with every other texel black, or `None` if the texture has no
+    /// fullbright texels. See [`apply_fullbrights`].
+    pub glow: Option<Image>,
+}
+
+/// Converts palette-indexed texture data into a [`PaletteLayers`].
+///
+/// Texels with the `transparent` index are fully transparent in both images, and aren't
+/// fullbright even if the index is in the fullbright range (e.g. 255 in `{` textures). Both
+/// images are sRGB, like the lit textures they're drawn with.
+pub fn palette_layers(
+    indices: &[u8],
+    width: u32,
+    height: u32,
+    palette: &Palette,
+    transparent: Option<u8>,
+) -> PaletteLayers {
+    const BLACK: [u8; 4] = [0, 0, 0, 0xff];
+
+    let mut base = Vec::with_capacity(indices.len() * 4);
+    let mut glow = Vec::with_capacity(indices.len() * 4);
+    let mut any_fullbright = false;
+    for &i in indices {
+        let (b, g) = if Some(i) == transparent {
+            ([0; 4], [0; 4])
+        } else {
+            let [r, g, b] = palette.colors[i as usize];
+            if i >= FIRST_FULLBRIGHT_INDEX {
+                any_fullbright = true;
+                (BLACK, [r, g, b, 0xff])
+            } else {
+                ([r, g, b, 0xff], BLACK)
+            }
+        };
+        base.extend(b);
+        glow.extend(g);
+    }
+
+    let image = |data| {
+        Image::new(
+            Extent3d { width, height, depth_or_array_layers: 1 },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+    };
+
+    PaletteLayers { base: image(base), glow: any_fullbright.then(|| image(glow)) }
+}
+
+/// Applies an emissive mask to the material.
+pub fn apply_fullbrights(material: &mut StandardMaterial, glow: Handle<Image>) {
+    const FULLBRIGHT_STRENGTH: f32 = 4.;
+    const FULLBRIGHT_COLOR: LinearRgba =
+        LinearRgba::rgb(FULLBRIGHT_STRENGTH, FULLBRIGHT_STRENGTH, FULLBRIGHT_STRENGTH);
+
+    material.emissive = FULLBRIGHT_COLOR;
+    material.emissive_texture = Some(glow);
+}
+
 /// Copies an MDL material, giving the copy its own VAT instance buffers.
 ///
 /// `bevy_open_vat` hands out instance slots per material, so a copy that kept the original's
@@ -421,12 +488,21 @@ async fn load_mdl(
                         label: String,
                         indices: &[u8]|
      -> Handle<VatStandardMaterial> {
-        let mut img =
-            palette_image(indices, raw.texture_width(), raw.texture_height(), palette, None);
-        // Skins are lit, so they have to be in the same colour space as the BSP textures
-        // for models to match the world around them.
-        img.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
-        let img = load_context.add_labeled_asset(format!("img{label}"), img);
+        // Skins are lit, so they're sRGB like the BSP textures for models to match the world
+        // around them.
+        let layers =
+            palette_layers(indices, raw.texture_width(), raw.texture_height(), palette, None);
+        let img = load_context.add_labeled_asset(format!("img{label}"), layers.base);
+        let glow =
+            layers.glow.map(|glow| load_context.add_labeled_asset(format!("glow{label}"), glow));
+        let mut base = StandardMaterial {
+            perceptual_roughness: 1.,
+            lightmap_exposure: LIGHTMAP_EXPOSURE,
+            ..StandardMaterial::from(img)
+        };
+        if let Some(glow) = glow {
+            apply_fullbrights(&mut base, glow);
+        }
         let instance = load_context.add_labeled_asset(
             format!("instances{label}"),
             ShaderBuffer::from(vec![VatInstanceData::default()]),
@@ -434,11 +510,7 @@ async fn load_mdl(
         load_context.add_labeled_asset(
             format!("stdmat{label}"),
             ExtendedMaterial {
-                base: StandardMaterial {
-                    perceptual_roughness: 1.,
-                    lightmap_exposure: LIGHTMAP_EXPOSURE,
-                    ..StandardMaterial::from(img)
-                },
+                base,
                 extension: OpenVatExtension {
                     vat_texture: vat_texture.clone(),
                     min_pos: Vec3::from(vat::VAT_MIN),
@@ -848,5 +920,55 @@ mod tests {
         assert_eq!(fullbright_fraction(&[0, 100, 223, 223]), 0.);
         assert_eq!(fullbright_fraction(&[0, 224, 255, 100]), 0.5);
         assert_eq!(fullbright_fraction(&[FIRST_FULLBRIGHT_INDEX; 8]), 1.);
+    }
+
+    fn gray_palette() -> Palette {
+        Palette { colors: std::array::from_fn(|i| [i as u8; 3]) }
+    }
+
+    #[test]
+    fn palette_layers_splits_fullbrights() {
+        let layers = palette_layers(&[10, 224, 255, 223], 4, 1, &gray_palette(), None);
+        assert_eq!(
+            layers.base.data.as_deref().unwrap(),
+            &[10, 10, 10, 255, 0, 0, 0, 255, 0, 0, 0, 255, 223, 223, 223, 255]
+        );
+        let glow = layers.glow.expect("has fullbrights");
+        assert_eq!(
+            glow.data.as_deref().unwrap(),
+            &[0, 0, 0, 255, 224, 224, 224, 255, 255, 255, 255, 255, 0, 0, 0, 255]
+        );
+        assert_eq!(glow.texture_descriptor.format, TextureFormat::Rgba8UnormSrgb);
+        assert_eq!(layers.base.texture_descriptor.format, TextureFormat::Rgba8UnormSrgb);
+    }
+
+    #[test]
+    fn palette_layers_without_fullbrights_has_no_glow() {
+        let layers = palette_layers(&[0, 100, 223], 3, 1, &gray_palette(), None);
+        assert!(layers.glow.is_none());
+        assert_eq!(
+            layers.base.data.as_deref().unwrap(),
+            &[0, 0, 0, 255, 100, 100, 100, 255, 223, 223, 223, 255]
+        );
+    }
+
+    #[test]
+    fn transparent_index_is_not_fullbright() {
+        assert!(palette_layers(&[10, 255], 2, 1, &gray_palette(), Some(255)).glow.is_none());
+        let layers = palette_layers(&[230, 255], 2, 1, &gray_palette(), Some(255));
+        assert_eq!(layers.base.data.as_deref().unwrap(), &[0, 0, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(
+            layers.glow.unwrap().data.as_deref().unwrap(),
+            &[230, 230, 230, 255, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn fullbrights_glow_at_lightmap_exposure() {
+        let mut material = StandardMaterial { lightmap_exposure: 1234., ..Default::default() };
+        let glow = Handle::<Image>::default();
+        apply_fullbrights(&mut material, glow.clone());
+        assert_eq!(material.emissive_texture, Some(glow));
+        assert_eq!(material.emissive, LinearRgba::rgb(1234., 1234., 1234.));
     }
 }
