@@ -3,7 +3,7 @@
 
 use arrayvec::ArrayVec;
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest};
 use bevy_qcvm_scripting::{
     QcField, QcString, Value,
     qcvm::{CALL_OPCODE_MAX_ARGS, Type, VmScalarType},
@@ -18,7 +18,7 @@ use crate::{
     extension::SeismonExtension,
     qc_error,
     script::{self, ScriptFn},
-    stub::{Any, Ent, S, string},
+    stub::{Ent, S, string},
     text::com_parse,
     with_vm_ctx,
 };
@@ -176,42 +176,40 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(if ctx.schema()?.defines(&name) { 1. } else { 0. })
         })
     })
-    .register(
-        "callfunction",
-        |call: &mut QcCall, a: Any, b: Any, c: Any, d: Any, e: Any, f: Any, g: Any, h: Any| {
-            let argc = call.argc().min(8);
-            if argc == 0 {
-                return Err(qc_error("callfunction needs at least one argument"));
-            }
-            let raw = [a, b, c, d, e, f, g, h];
-            let (name, args) = raw[..argc].split_last().expect("argc > 0");
-            let Value::String(name) = name else {
-                return Err(qc_error("callfunction: the last argument must be a function name"));
-            };
-            // FTEQW does nothing for undefined functions.
-            let Some(name) = name.to_string_lossy() else {
-                return Ok(());
-            };
-            let Some(function) = call.instance().function(&name) else {
-                return Ok(());
-            };
+    .register("callfunction", |call: &mut QcCall, rest: QcRest| {
+        // The function's name is the last argument, after the arguments to pass it.
+        let num_args = rest.len().saturating_sub(1);
+        let Some(name) = rest.get(num_args) else {
+            return Err(qc_error("callfunction needs at least one argument"));
+        };
+        let Value::String(name) = name.value(Type::AnyScalar)? else {
+            return Err(qc_error("callfunction: the last argument must be a function name"));
+        };
+        // FTEQW does nothing for undefined functions.
+        let Some(name) = name.to_string_lossy() else {
+            return Ok(());
+        };
+        let Some(function) = call.instance().function(&name) else {
+            return Ok(());
+        };
 
-            // The arguments are passed through as they are. Their types aren't known, so anything
-            // passed as a vector stays a vector, which a float parameter reads the first component
-            // of.
-            let args = args
-                .iter()
-                .enumerate()
-                .map(|(i, arg)| match (arg, call.vector_arg(i)) {
+        // The arguments are passed through as they are. Their types aren't known, so anything
+        // passed as a vector stays a vector, which a float parameter reads the first component
+        // of.
+        let args = rest
+            .iter()
+            .take(num_args)
+            .map(|arg| {
+                Ok(match (arg.value(Type::AnyScalar)?, arg.vector()) {
                     (Value::Float(_), Some(v)) => Value::Vector(v),
-                    (arg, _) => arg.clone(),
+                    (arg, _) => arg,
                 })
-                .collect::<ArrayVec<Value, CALL_OPCODE_MAX_ARGS>>();
+            })
+            .collect::<anyhow::Result<ArrayVec<Value, CALL_OPCODE_MAX_ARGS>>>()?;
 
-            call.call::<Value>(function, args)?;
-            Ok(())
-        },
-    )
+        call.call::<Value>(function, args)?;
+        Ok(())
+    })
     .register("numentityfields", |call: &mut QcCall| {
         with_vm_ctx(call, |ctx| Ok(ctx.schema()?.fields.len() as f32))
     })
@@ -270,18 +268,20 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(if put_field_string(ctx, entity, &name, string(&s))? { 1. } else { 0. })
         })
     })
-    .register("parseentitydata", |call: &mut QcCall, e: Ent, s: S, offset: f32| {
-        let argc = call.argc();
-        with_vm_ctx(call, |ctx| {
-            let entity = e;
-            let s = string(&s);
-            let offset = if argc > 2 { (offset.max(0.) as usize).min(s.len()) } else { 0 };
-            Ok(match parse_entity_data(ctx, entity, &s[offset..])? {
-                Some(end) => (offset + end) as f32,
-                None => 0.,
+    .register(
+        "parseentitydata",
+        |call: &mut QcCall, e: Ent, s: S, offset: QcOptional<f32>| {
+            with_vm_ctx(call, |ctx| {
+                let entity = e;
+                let s = string(&s);
+                let offset = offset.map_or(0, |offset| (offset.max(0.) as usize).min(s.len()));
+                Ok(match parse_entity_data(ctx, entity, &s[offset..])? {
+                    Some(end) => (offset + end) as f32,
+                    None => 0.,
+                })
             })
-        })
-    });
+        },
+    );
 }
 
 /// `VmScalarType`'s numbers are FTEQW's `ev_*` numbers.

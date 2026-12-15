@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 
 use super::AnyArg;
 use crate::{
@@ -161,23 +161,21 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(found)
         })
     })
-    .register("findchain", |call: &mut QcCall, field: Fld, matching: S, chain: Fld| {
-        let argc = call.argc();
+    .register("findchain", |call: &mut QcCall, field: Fld, matching: S, chain: QcOptional<Fld>| {
         with_vm_ctx(call, |ctx| {
             let name = field_name(ctx, &field)?;
             let matching = string(&matching);
-            let head = find_chain(ctx, (argc > 2).then_some(&chain), |ctx, entity| {
+            let head = find_chain(ctx, chain.as_ref(), |ctx, entity| {
                 // Null strings never match, like `PF_findchain`.
                 matches!(ctx.get_field(entity, &name), Ok(QcValue::String(s)) if s.as_bytes() == Some(matching))
             })?;
             Ok(head)
         })
     })
-    .register("findchainfloat", |call: &mut QcCall, field: Fld, matching: f32, chain: Fld| {
-        let argc = call.argc();
+    .register("findchainfloat", |call: &mut QcCall, field: Fld, matching: f32, chain: QcOptional<Fld>| {
         with_vm_ctx(call, |ctx| {
             let name = field_name(ctx, &field)?;
-            let head = find_chain(ctx, (argc > 2).then_some(&chain), |ctx, entity| match ctx.get_field(entity, &name) {
+            let head = find_chain(ctx, chain.as_ref(), |ctx, entity| match ctx.get_field(entity, &name) {
                 Ok(QcValue::Float(f)) => f == matching,
                 Ok(QcValue::Entity(e)) => e == ctx.root && matching == 0.,
                 _ => false,
@@ -185,12 +183,11 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(head)
         })
     })
-    .register("findchainflags", |call: &mut QcCall, field: Fld, flags: f32, chain: Fld| {
-        let argc = call.argc();
+    .register("findchainflags", |call: &mut QcCall, field: Fld, flags: f32, chain: QcOptional<Fld>| {
         with_vm_ctx(call, |ctx| {
             let name = field_name(ctx, &field)?;
             let head =
-                find_chain(ctx, (argc > 2).then_some(&chain), |ctx, entity| has_flags(ctx, entity, &name, flags))?;
+                find_chain(ctx, chain.as_ref(), |ctx, entity| has_flags(ctx, entity, &name, flags))?;
             Ok(head)
         })
     })
@@ -210,11 +207,12 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(if freed { 1. } else { 0. })
         })
     })
-    .register("copyentity", |call: &mut QcCall, from: Ent, to: Ent| {
-        let argc = call.argc();
+    .register("copyentity", |call: &mut QcCall, from: Ent, to: QcOptional<Ent>| {
         with_vm_ctx(call, |ctx| {
-            let from = from;
-            let to = if argc > 1 { to } else { ctx.storage.spawn(ctx.world)? };
+            let to = match to.0 {
+                Some(to) => to,
+                None => ctx.storage.spawn(ctx.world)?,
+            };
             for (entity, which) in [(from, "source"), (to, "destination")] {
                 if entity != ctx.root && ctx.storage.edict(ctx.world, entity).is_none() {
                     return Err(qc_error(format!("copyentity: {which} is free")));

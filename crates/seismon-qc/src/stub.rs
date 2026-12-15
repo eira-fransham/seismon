@@ -12,7 +12,7 @@
 
 use bevy::ecs::entity::Entity;
 pub use bevy_qcvm_scripting::MaybeRemoved;
-use bevy_qcvm_scripting::{QcField, QcFunction, QcString, Value};
+use bevy_qcvm_scripting::{QcField, QcFunction, QcRest, QcString, Value};
 use seismon_qstr::QString;
 
 /// A string argument.
@@ -34,15 +34,18 @@ pub fn string(s: &S) -> &[u8] {
     s.as_bytes().unwrap_or_default()
 }
 
-/// Concatenates string arguments.
+/// Concatenates a string argument and the rest of the arguments after it, read as strings.
 ///
 /// Equivalent to `PF_VarString`.
-pub fn var_string(args: &[&S]) -> QString {
-    let mut out = Vec::new();
-    for arg in args {
-        out.extend_from_slice(string(arg));
-    }
-    out.into()
+pub fn rest_bytes(first: &S, rest: &QcRest<'_>) -> Vec<u8> {
+    let mut out = string(first).to_vec();
+    out.extend(rest.concat_bytes());
+    out
+}
+
+/// [`rest_bytes`] as a [`QString`].
+pub fn rest_string(first: &S, rest: &QcRest<'_>) -> QString {
+    rest_bytes(first, rest).into()
 }
 
 /// A builtin that isn't implemented yet. In debug builds this panics, so that progs that need it

@@ -2,7 +2,7 @@
 //! set up [`CsqcScene`].
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 
 use crate::{
     Connection,
@@ -13,7 +13,7 @@ use crate::{
 };
 use seismon_qc::{
     QcValue,
-    stub::{Any, Ent, S, Vec3Arg, string},
+    stub::{Ent, S, Vec3Arg, string},
     with_vm_ctx,
 };
 
@@ -167,31 +167,20 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register(
-        "setproperty",
-        |call: &mut QcCall,
-         property: f32,
-         _va0: Any,
-         _va1: Any,
-         _va2: Any,
-         _va3: Any,
-         _va4: Any,
-         _va5: Any,
-         _va6: Any| {
-            let argc = call.argc();
-            let value = call.vector_arg(1).unwrap_or_default();
-            let value2 = call.vector_arg(2).unwrap_or_default();
-            with_vm_ctx(call, |ctx| {
-                // FTEQW reads the property instead without a value.
-                if argc < 2 {
-                    warn!("setproperty called without a value");
-                    return Ok(get_property(ctx.world, property as i32).x);
-                }
-                set_property(ctx.world, property as i32, value, value2);
-                Ok(1.)
-            })
-        },
-    )
+    .register("setproperty", |call: &mut QcCall, property: f32, values: QcRest| {
+        let has_value = !values.is_empty();
+        let value = values.get(0).and_then(|v| v.vector()).unwrap_or_default();
+        let value2 = values.get(1).and_then(|v| v.vector()).unwrap_or_default();
+        with_vm_ctx(call, |ctx| {
+            // FTEQW reads the property instead without a value.
+            if !has_value {
+                warn!("setproperty called without a value");
+                return Ok(get_property(ctx.world, property as i32).x);
+            }
+            set_property(ctx.world, property as i32, value, value2);
+            Ok(1.)
+        })
+    })
     .register("getproperty", |call: &mut QcCall, property: f32| {
         with_vm_ctx(call, |ctx| Ok(get_property(ctx.world, property as i32).to_array()))
     })

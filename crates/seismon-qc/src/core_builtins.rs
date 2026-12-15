@@ -13,14 +13,14 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 use bevy_mod_commands::{CmdTextBuffer, ConsoleError, CvarValue, RunCmd};
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 use dashmap::DashSet;
 
 use super::{
     QcValue, QcVmCtx,
     ext::{entities::edict_of, strings::atof},
     qc_error,
-    stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
+    stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, rest_string, string, todo_builtin},
     with_vm_ctx,
 };
 use seismon_core::math::{AngleVectors, angle_vectors, vec_to_angles};
@@ -81,48 +81,24 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("normalize", |v: Vec3Arg| -> [f32; 3] {
         Vec3::from(v).normalize_or_zero().to_array()
     })
-    .register(
-        "error",
-        |call: &mut QcCall,
-         a: S,
-         b: S,
-         c: S,
-         d: S,
-         e: S,
-         f: S,
-         g: S,
-         h: S|
-         -> Result<(), anyhow::Error> {
-            let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(call, |ctx| Err(report_error(ctx, "Error", &msg)?))
-        },
-    )
-    .register(
-        "objerror",
-        |call: &mut QcCall,
-         a: S,
-         b: S,
-         c: S,
-         d: S,
-         e: S,
-         f: S,
-         g: S,
-         h: S|
-         -> Result<(), anyhow::Error> {
-            let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(call, |ctx| {
-                let err = report_error(ctx, "Object error", &msg)?;
+    .register("error", |call: &mut QcCall, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+        let msg = rest_string(&s, &rest);
+        with_vm_ctx(call, |ctx| Err(report_error(ctx, "Error", &msg)?))
+    })
+    .register("objerror", |call: &mut QcCall, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+        let msg = rest_string(&s, &rest);
+        with_vm_ctx(call, |ctx| {
+            let err = report_error(ctx, "Object error", &msg)?;
 
-                // Unlike `error`, this also removes `self`.
-                let self_id = ctx.entity_global("self")?;
-                if self_id != ctx.root {
-                    ctx.storage.free(ctx.world, self_id)?;
-                }
+            // Unlike `error`, this also removes `self`.
+            let self_id = ctx.entity_global("self")?;
+            if self_id != ctx.root {
+                ctx.storage.free(ctx.world, self_id)?;
+            }
 
-                Err(err)
-            })
-        },
-    )
+            Err(err)
+        })
+    })
     .register("vlen", |v: Vec3Arg| Vec3::from(v).length())
     .register("vectoyaw", |v: Vec3Arg| vec_to_angles(v.into()).y)
     .register("spawn", |call: &mut QcCall| {
@@ -151,8 +127,8 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(entity)
         })
     })
-    .register("dprint", |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-        let string = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
+    .register("dprint", |s: S, rest: QcRest| {
+        let string = rest_string(&s, &rest);
         debug!("DPRINT: {string}");
     })
     .register("ftos", |f: f32| QcString::from(&*ftos(f)))

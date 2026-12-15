@@ -3,7 +3,7 @@
 //! [`crate::light`]).
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 
 use crate::{Connection, light::light_point};
 use seismon_qc::{
@@ -12,25 +12,28 @@ use seismon_qc::{
 };
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("lightstyle", |call: &mut QcCall, id: f32, pattern: S, rgb: Vec3Arg| {
-        if call.argc() > 2 && Vec3::from(rgb) != Vec3::ONE {
-            warn_once!("lightstyle: coloured lightstyles aren't supported");
-        }
-        with_vm_ctx(call, |ctx| {
-            if id < 0. {
-                return Ok(());
+    ns.register(
+        "lightstyle",
+        |call: &mut QcCall, id: f32, pattern: S, rgb: QcOptional<Vec3Arg>| {
+            if rgb.is_some_and(|rgb| Vec3::from(rgb) != Vec3::ONE) {
+                warn_once!("lightstyle: coloured lightstyles aren't supported");
             }
-            let source = string(&pattern).to_vec().into();
-            if let Some(state) = ctx
-                .world
-                .get_resource_mut::<Connection>()
-                .and_then(|conn| conn.into_inner().client_state_mut())
-            {
-                state.set_lightstyle(id as usize, source);
-            }
-            Ok(())
-        })
-    })
+            with_vm_ctx(call, |ctx| {
+                if id < 0. {
+                    return Ok(());
+                }
+                let source = string(&pattern).to_vec().into();
+                if let Some(state) = ctx
+                    .world
+                    .get_resource_mut::<Connection>()
+                    .and_then(|conn| conn.into_inner().client_state_mut())
+                {
+                    state.set_lightstyle(id as usize, source);
+                }
+                Ok(())
+            })
+        },
+    )
     .register("getlight", |call: &mut QcCall, origin: Vec3Arg| {
         with_vm_ctx(call, |ctx| {
             let Some(handle) = super::super::map_handle(ctx.world) else {

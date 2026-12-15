@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 use num::FromPrimitive as _;
 use qbsp::{BspData, data::nodes::BspNodeRef};
 
@@ -428,7 +428,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("pointcontents", |call: &mut QcCall, point: Vec3Arg| {
         with_vm_ctx(call, |ctx| Ok(quake_contents(move_ctx(ctx)?.point_contents(point.into()))))
     })
-    .register("walkmove", |call: &mut QcCall, yaw: f32, dist: f32, _set_trace: f32| {
+    .register("walkmove", |call: &mut QcCall, yaw: f32, dist: f32, _set_trace: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             let moved = with_self(ctx, |m, this| movement::walk_move(m, this, yaw, dist))?;
             Ok(if moved { 1. } else { 0. })
@@ -454,17 +454,22 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             with_self(ctx, |m, this| movement::move_to_goal(m, this, dist).map(|_| ()))
         })
     })
-    .register("touchtriggers", |call: &mut QcCall, e: Ent, origin: Vec3Arg| {
-        let argc = call.argc();
-        with_vm_ctx(call, |ctx| {
-            let entity = if argc > 0 { e } else { self_entity(ctx)? };
-            let mut move_ctx = move_ctx(ctx)?;
-            if argc > 1 {
-                move_ctx.set_origin(entity, origin.into())?;
-            }
-            move_ctx.link(entity, true)
-        })
-    })
+    .register(
+        "touchtriggers",
+        |call: &mut QcCall, e: QcOptional<Ent>, origin: QcOptional<Vec3Arg>| {
+            with_vm_ctx(call, |ctx| {
+                let entity = match e.0 {
+                    Some(e) => e,
+                    None => self_entity(ctx)?,
+                };
+                let mut move_ctx = move_ctx(ctx)?;
+                if let Some(origin) = origin.0 {
+                    move_ctx.set_origin(entity, origin.into())?;
+                }
+                move_ctx.link(entity, true)
+            })
+        },
+    )
     .register("checkpvs", |call: &mut QcCall, viewpos: Vec3Arg, e: Ent| {
         with_vm_ctx(call, |ctx| {
             let entity = e;

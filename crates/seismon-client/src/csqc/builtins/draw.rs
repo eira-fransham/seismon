@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 use seismon_qstr::QString;
 
 use crate::csqc::draw::{CsqcDrawList, CsqcPics, DrawCmd, PicState, pic_handle, pic_state};
@@ -100,7 +100,7 @@ fn glyph_size(size: Vec3Arg) -> Vec2 {
 }
 
 pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("precache_pic", |call: &mut QcCall, name: S, _flags: f32| {
+    ns.register("precache_pic", |call: &mut QcCall, name: S, _flags: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             // Precaching only starts the load: the images that `CSQC_Init` precaches have loaded
             // by the time the game starts (see `CsqcLoad::Initializing`).
@@ -142,8 +142,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          size: Vec3Arg,
          rgb: Vec3Arg,
          alpha: f32,
-         flag: f32| {
-            check_draw_flag(flag);
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             with_vm_ctx(call, |ctx| {
                 // An image that hasn't loaded yet is drawn once it has.
                 if let Some(image) = pic_handle(ctx.world, ctx.root, &lossy(&name)) {
@@ -171,8 +171,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          src_size: Vec3Arg,
          rgb: Vec3Arg,
          alpha: f32,
-         flag: f32| {
-            check_draw_flag(flag);
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             with_vm_ctx(call, |ctx| {
                 if let Some(image) = pic_handle(ctx.world, ctx.root, &lossy(&name)) {
                     push(
@@ -193,8 +193,13 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     )
     .register(
         "drawfill",
-        |call: &mut QcCall, pos: Vec3Arg, size: Vec3Arg, rgb: Vec3Arg, alpha: f32, flag: f32| {
-            check_draw_flag(flag);
+        |call: &mut QcCall,
+         pos: Vec3Arg,
+         size: Vec3Arg,
+         rgb: Vec3Arg,
+         alpha: f32,
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             with_vm_ctx(call, |ctx| {
                 push(
                     ctx.world,
@@ -216,8 +221,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          size: Vec3Arg,
          rgb: Vec3Arg,
          alpha: f32,
-         flag: f32| {
-            check_draw_flag(flag);
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             let byte = character as i64 as u8;
             with_vm_ctx(call, |ctx| {
                 if byte != 0 {
@@ -244,8 +249,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          size: Vec3Arg,
          rgb: Vec3Arg,
          alpha: f32,
-         flag: f32| {
-            check_draw_flag(flag);
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             with_vm_ctx(call, |ctx| {
                 for cmd in string_cmds(
                     Vec2::new(pos[0], pos[1]),
@@ -269,8 +274,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          size: Vec3Arg,
          rgb: Vec3Arg,
          alpha: f32,
-         flag: f32| {
-            check_draw_flag(flag);
+         flag: QcOptional<f32>| {
+            check_draw_flag(flag.unwrap_or(0.));
             with_vm_ctx(call, |ctx| {
                 for cmd in string_cmds(
                     Vec2::new(pos[0], pos[1]),
@@ -286,8 +291,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("stringwidth", |call: &mut QcCall, text: S, use_colours: f32, size: Vec3Arg| {
-        let size = if call.argc() > 2 { glyph_size(size) } else { Vec2::splat(DEFAULT_GLYPH_SIZE) };
+    .register("stringwidth", |text: S, use_colours: f32, size: QcOptional<Vec3Arg>| {
+        let size = size.map_or(Vec2::splat(DEFAULT_GLYPH_SIZE), glyph_size);
         let text = string(&text);
         let len = if use_colours != 0. { visible_len(text) } else { text.len() };
         len as f32 * size.x

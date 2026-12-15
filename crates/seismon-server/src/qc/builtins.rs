@@ -8,7 +8,7 @@
 use std::io::Write as _;
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 use bevy_qcvm_scripting::{
     QcString,
     qcvm::{BuiltinListDefs, QcDefs},
@@ -27,7 +27,7 @@ use seismon_qc::{
     SsqcBuiltins,
     core_builtins::{core_builtins, local_cmd},
     extension::SeismonExtension,
-    stub::{Ent, Fld, S, Vec3Arg, string, var_string},
+    stub::{Ent, Fld, S, Vec3Arg, rest_string, string},
 };
 
 pub(crate) fn to_interop(error: ServerError) -> anyhow::Error {
@@ -110,15 +110,15 @@ pub fn register(world: &mut World) {
             Ok(())
         })
     })
-    .register("bprint", |s: S, _b: S, _c: S, _d: S, _e: S, _f: S, _g: S, _h: S| {
+    .register("bprint", |s: S, _rest: QcRest| {
         debug!("BPRINT: {}", String::from_utf8_lossy(string(&s)));
 
         // TODO: Broadcast to all clients
     })
     .register(
         "sprint",
-        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
-            let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
+        |call: &mut QcCall, e: Ent, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+            let text = rest_string(&s, &rest);
             with_ctx(call, |ctx| {
                 let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
@@ -236,8 +236,8 @@ pub fn register(world: &mut World) {
     })
     .register(
         "centerprint",
-        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
-            let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
+        |call: &mut QcCall, e: Ent, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+            let text = rest_string(&s, &rest);
             with_ctx(call, |ctx| {
                 let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
