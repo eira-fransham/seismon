@@ -1067,6 +1067,12 @@ impl<'w> ServerCtx<'w> {
             return Ok(());
         };
 
+        // Like QuakeSpasm, warn and carry on rather than aborting the calling QuakeC.
+        if edict == 0 {
+            warn!("Tried to free worldspawn");
+            return Ok(());
+        }
+
         self.unlink(entity)?;
         self.world.resource_mut::<EdictTable>().free(edict);
         self.world.despawn(entity);
@@ -2322,5 +2328,17 @@ mod tests {
         packet.clear();
         ctx.write_damage(player, &mut packet).unwrap();
         assert!(packet.is_empty());
+    }
+
+    #[test]
+    fn freeing_worldspawn_is_refused() {
+        let mut world = World::new();
+        let worldspawn = world.spawn(Edict(0)).id();
+        world.insert_resource(EdictTable::new(worldspawn, 1));
+
+        assert!(ServerCtx::new(&mut world).free(worldspawn).is_ok());
+
+        assert_eq!(world.resource::<EdictTable>().get(0), Some(worldspawn));
+        assert!(world.get_entity(worldspawn).is_ok());
     }
 }
