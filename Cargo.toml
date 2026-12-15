@@ -323,3 +323,7 @@ bevy_utils = { git = "https://github.com/eira-fransham/bevy.git", branch = "dedu
 bevy_window = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_winit = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
 bevy_world_serialization = { git = "https://github.com/eira-fransham/bevy.git", branch = "deduplicate-lightmap-slots-0.20.1" }
+qcvm = { path = "../bevy_mod_scripting_qcvm/crates/qcvm" }
+bevy_qcvm_scripting = { path = "../bevy_mod_scripting_qcvm/crates/bevy_qcvm_scripting" }
+qcvm-defs-quake1 = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-quake1" }
+qcvm-defs-csqc = { path = "../bevy_mod_scripting_qcvm/crates/qcvm-defs-csqc" }
