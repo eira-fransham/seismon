@@ -1,12 +1,11 @@
 //! Introspection of the calling VM's entity fields and functions (`entityfieldname`,
 //! `putentityfieldstring`, `parseentitydata`, `isfunction`, `callfunction` etc.), as in FTEQW.
 
-use arrayvec::ArrayVec;
 use bevy::prelude::*;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest};
 use bevy_qcvm_scripting::{
     QcField, QcString, Value,
-    qcvm::{CALL_OPCODE_MAX_ARGS, Type, VmScalarType},
+    qcvm::{Type, VmScalarType},
 };
 
 use super::{
@@ -205,7 +204,7 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                     (arg, _) => arg,
                 })
             })
-            .collect::<anyhow::Result<ArrayVec<Value, CALL_OPCODE_MAX_ARGS>>>()?;
+            .collect::<anyhow::Result<Vec<Value>>>()?;
 
         call.call::<Value>(function, args)?;
         Ok(())

@@ -8067,7 +8067,6 @@ name = "seismon-qc"
 version = "0.5.0-pre-2"
 dependencies = [
  "anyhow",
- "arrayvec",
  "bevy",
  "bevy_mod_commands",
  "bevy_qcvm_scripting",
