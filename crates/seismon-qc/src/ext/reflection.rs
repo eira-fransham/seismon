@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
 use bevy_qcvm_scripting::{
     QcField, QcString, Value,
-    qcvm::{MAX_ARGS, Type, VmScalarType},
+    qcvm::{CALL_OPCODE_MAX_ARGS, Type, VmScalarType},
 };
 
 use super::{
@@ -206,7 +206,7 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                     (Value::Float(_), Some(v)) => Value::Vector(v),
                     (arg, _) => arg.clone(),
                 })
-                .collect::<ArrayVec<Value, MAX_ARGS>>();
+                .collect::<ArrayVec<Value, CALL_OPCODE_MAX_ARGS>>();
 
             call.call::<Value>(function, args)?;
             Ok(())
