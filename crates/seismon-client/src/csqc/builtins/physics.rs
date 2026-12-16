@@ -401,8 +401,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register(
         "traceline",
         |call: &mut QcCall, start: Vec3Arg, end: Vec3Arg, kind: f32, ignore: Ent| {
-            with_vm_ctx(call, |ctx| {
-                let ignore = ignore;
+            with_vm_ctx(call, move |ctx| {
                 trace_box(ctx, start.into(), Vec3::ZERO, Vec3::ZERO, end.into(), kind, ignore)
             })
         },
@@ -416,8 +415,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
          end: Vec3Arg,
          kind: f32,
          ignore: Ent| {
-            with_vm_ctx(call, |ctx| {
-                let ignore = ignore;
+            with_vm_ctx(call, move |ctx| {
                 trace_box(ctx, start.into(), min.into(), max.into(), end.into(), kind, ignore)
             })
         },

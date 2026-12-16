@@ -596,8 +596,8 @@ fn save_globals(
                 .get(world, tables.worldspawn, &name)
                 .map_err(|e| unsaveable(e.to_string()))?;
             save_value(world, schema, &value).map_err(unsaveable)?
-        } else if is_vm_global(&context, &def) {
-            match save_vm_global(world, &context, &def).map_err(unsaveable)? {
+        } else if is_vm_global(&context, def) {
+            match save_vm_global(world, &context, def).map_err(unsaveable)? {
                 Some(value) => value,
                 None => continue,
             }
@@ -1027,7 +1027,7 @@ fn restore_globals(
                 let index = context
                     .vm()
                     .functions()
-                    .get_by_name(&QcString::from_str(function))
+                    .get_by_name(&QcString::new(function))
                     .ok()
                     .map(|def| def.index);
                 let Some(index) = index else {

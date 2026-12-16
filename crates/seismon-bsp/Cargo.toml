@@ -32,7 +32,7 @@ smart-default = "0.7"
 bevy_trenchbroom_macros = "0.16.1"
 
 anyhow = "1"
-bevy = { workspace = true, default-features = false, features = [
+bevy = { workspace = true, features = [
     "bevy_asset",
     "bevy_world_serialization",
     "bevy_color",

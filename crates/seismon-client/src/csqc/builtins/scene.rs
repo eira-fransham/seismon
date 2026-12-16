@@ -204,10 +204,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("makestatic", |call: &mut QcCall, e: Ent| {
         with_vm_ctx(call, |ctx| render::make_static(ctx.world, ctx.root, e))
     })
-    .register("setattachment", |call: &mut QcCall, e: Ent, tag: Ent, tag_name: S| {
-        with_vm_ctx(call, |ctx| {
-            let entity = e;
-            let tag = tag;
+    .register("setattachment", |call: &mut QcCall, entity: Ent, tag: Ent, tag_name: S| {
+        with_vm_ctx(call, move |ctx| {
             // MDLs don't have tags, so entities are attached to the tag entity's origin.
             if !string(&tag_name).is_empty() {
                 warn_once!("setattachment: models don't have tags, so attaching to the origin");
