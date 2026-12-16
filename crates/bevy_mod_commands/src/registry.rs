@@ -17,8 +17,13 @@ use serde::{
 
 use crate::{
     AsCName, CName, Cmd, ConsoleError, Cvar, CvarValue, ErasedBuiltinSystemReturn, ExecResult,
-    Text, Trigger, de::CvarValueDeserializer,
+    LowercaseStr, Text, Trigger, de::CvarValueDeserializer,
 };
+
+/// The case-insensitive map key for `name`.
+fn key(name: &CName) -> &LowercaseStr<str> {
+    LowercaseStr::new(name.as_str())
+}
 
 // TODO: Use `On` so this acts like a regular observer, with the only difference being that
 // it can optionally hold up execution of further commands. This is useful for commands like `wait`.
@@ -42,7 +47,9 @@ pub enum CmdKind {
         state: Trigger,
         // TODO: Mark when the last state update was, so we know how long a key has been pressed
     },
-    // TODO: Allow `Alias` to invoke an arbitrary sequence of commands
+    /// The text of the commands to run, parsed each time the alias runs. An alias called `+foo` or
+    /// `-foo` runs when `+foo` or `-foo` is invoked, e.g. when a key bound to `+foo` is pressed
+    /// or released.
     Alias(CName),
     Cvar {
         cvar: Cvar,
@@ -58,7 +65,8 @@ pub struct CommandImpl {
 
 pub struct AliasInfo<'a> {
     pub name: &'a CName,
-    pub target: &'a CName,
+    /// The commands that the alias runs.
+    pub body: &'a CName,
     pub help: &'a str,
 }
 
@@ -77,11 +85,12 @@ impl<T> Eq for EqHack<T> where T: PartialEq {}
 pub struct Registry {
     // We store a history so that we can remove functions and see the previously-defined ones
     // TODO: Implement a compression pass (e.g. after a removal)
-    commands: HashMap<CName, (CommandImpl, Vec<CommandImpl>)>,
+    // Names are case-insensitive, like in Quake.
+    commands: HashMap<LowercaseStr<CName>, (CommandImpl, Vec<CommandImpl>)>,
     pub(crate) changed_cvars: HashMap<EqHack<OnSetCvarSystem>, CvarValue>,
     /// See [`Registry::cvar_generation`].
     cvar_generation: u64,
-    names: BTreeSet<CName>,
+    names: BTreeSet<LowercaseStr<CName>>,
     /// See [`RegisterCmdExt::on_unhandled`](crate::RegisterCmdExt::on_unhandled).
     pub(crate) on_unhandled: Option<UnhandledSystem>,
 }
@@ -101,6 +110,7 @@ impl Registry {
         self.cvar_generation += 1;
     }
 
+    /// Defines the alias `name`, which runs the commands in the text `commands`.
     pub fn alias<S, C>(&mut self, name: S, command: C)
     where
         S: Into<CName>,
@@ -121,7 +131,7 @@ impl Registry {
             let cmd = self.get(name).expect("Name in `names` but not in map");
 
             match &cmd.kind {
-                CmdKind::Alias(target) => Some(AliasInfo { name, target, help: &cmd.help }),
+                CmdKind::Alias(body) => Some(AliasInfo { name, body, help: &cmd.help }),
                 _ => None,
             }
         })
@@ -149,7 +159,7 @@ impl Registry {
     }
 
     pub(crate) fn insert<N: Into<CName>>(&mut self, name: N, value: CommandImpl) {
-        let name = name.into();
+        let name = LowercaseStr(name.into());
         // A new entry can add, replace or hide a cvar.
         self.mark_cvars_changed();
 
@@ -185,10 +195,10 @@ impl Registry {
         let name = name.as_cname();
         self.mark_cvars_changed();
         // TODO: Use `HashMap::extract_if` when stabilised
-        match self.commands.get_mut(&*name) {
+        match self.commands.get_mut(key(&name)) {
             Some((_, overlays)) => {
                 if overlays.pop().is_none() {
-                    self.commands.remove(&*name);
+                    self.commands.remove(key(&name));
                 }
 
                 Ok(())
@@ -219,14 +229,14 @@ impl Registry {
     {
         let name = name.as_cname();
         // TODO: Use `HashMap::extract_if` when stabilised
-        match self.commands.get_mut(&*name) {
+        match self.commands.get_mut(key(&name)) {
             Some((cmd, overlays)) => {
                 let CommandImpl { kind: CmdKind::Alias(_), .. } = overlays.last().unwrap_or(cmd)
                 else {
                     return Err(ConsoleError::NoSuchAlias { name: name.into_owned() });
                 };
                 if overlays.pop().is_none() {
-                    self.commands.remove(&*name);
+                    self.commands.remove(key(&name));
                 }
 
                 Ok(())
@@ -242,7 +252,7 @@ impl Registry {
     where
         S: AsCName,
     {
-        self.commands.get(&*name.as_cname()).map(|(first, rest)| rest.last().unwrap_or(first))
+        self.commands.get(key(&name.as_cname())).map(|(first, rest)| rest.last().unwrap_or(first))
     }
 
     /// Get a command.
@@ -264,7 +274,7 @@ impl Registry {
         S: AsCName,
     {
         self.commands
-            .get_mut(&*name.as_cname())
+            .get_mut(key(&name.as_cname()))
             .map(|(first, rest)| rest.last_mut().unwrap_or(first))
     }
 
@@ -272,7 +282,7 @@ impl Registry {
     where
         S: AsCName,
     {
-        self.commands.contains_key(&*name.as_cname())
+        self.commands.contains_key(key(&name.as_cname()))
     }
 
     pub fn get_cvar<S: AsCName>(&self, name: S) -> Option<&Cvar> {
@@ -507,6 +517,6 @@ impl Registry {
     }
 
     pub fn all_names(&self) -> impl Iterator<Item = &CName> + Clone + '_ {
-        self.names.iter()
+        self.names.iter().map(|name| &name.0)
     }
 }

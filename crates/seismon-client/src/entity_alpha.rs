@@ -225,7 +225,8 @@ pub fn update_translucent_variants<M: TranslucentMaterial>(
 /// A mesh whose material is proxied via a different material (currently only applies to a VAT mesh
 /// in the process of animation blending) is given its new material by inserting it, for the owner
 /// of `S` to take in place of the one it holds.
-#[expect(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "Bevy system")]
+#[expect(clippy::type_complexity, reason = "`meshes` is a ParamSet")]
 pub fn apply_entity_alpha<M: TranslucentMaterial, S: ProxiedMaterial<M>>(
     mut commands: Commands,
     mut variants: ResMut<TranslucentVariants<M>>,

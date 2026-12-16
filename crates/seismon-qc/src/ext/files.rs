@@ -6,7 +6,7 @@
 //! files and searches, in a [`QcFiles`] on its worldspawn.
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::NamespaceBuilder;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcOptional, QcRest};
 
 use crate::{
     extension::SeismonExtension,
@@ -31,23 +31,23 @@ impl SeismonExtension for FileExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("fopen", |_name: S, _mode: f32, _mmap_min_size: f32| -> Result<(), _> {
-        unimplemented_builtin!("fopen", 110)
-    })
-    .register("fclose", |_handle: f32| -> Result<(), _> { unimplemented_builtin!("fclose", 111) })
-    .register("fgets", |_handle: f32| -> Result<(), _> { unimplemented_builtin!("fgets", 112) })
-    .register(
-        "fputs",
-        |_handle: f32, _a: S, _b: S, _c: S, _d: S, _e: S, _f: S, _g: S| -> Result<(), _> {
-            unimplemented_builtin!("fputs", 113)
+    ns.register(
+        "fopen",
+        |_name: S, _mode: f32, _mmap_min_size: QcOptional<f32>| -> Result<(), _> {
+            unimplemented_builtin!("fopen", 110)
         },
     )
-    .register("fseek", |_handle: f32, _offset: Any| -> Result<(), _> {
+    .register("fclose", |_handle: f32| -> Result<(), _> { unimplemented_builtin!("fclose", 111) })
+    .register("fgets", |_handle: f32| -> Result<(), _> { unimplemented_builtin!("fgets", 112) })
+    .register("fputs", |_handle: f32, _s: S, _rest: QcRest| -> Result<(), _> {
+        unimplemented_builtin!("fputs", 113)
+    })
+    .register("fseek", |_handle: f32, _offset: QcOptional<Any>| -> Result<(), _> {
         unimplemented_builtin!("fseek")
     })
     .register(
         "search_begin",
-        |_pattern: S, _flags: f32, _quiet: f32, _package: S| -> Result<(), _> {
+        |_pattern: S, _flags: f32, _quiet: f32, _package: QcOptional<S>| -> Result<(), _> {
             unimplemented_builtin!("search_begin")
         },
     )
@@ -69,21 +69,24 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("search_getpackagename", |_handle: f32, _n: f32| -> Result<(), _> {
         unimplemented_builtin!("search_getpackagename")
     })
-    .register("whichpack", |_name: S, _flags: f32| -> Result<(), _> {
+    .register("whichpack", |_name: S, _flags: QcOptional<f32>| -> Result<(), _> {
         unimplemented_builtin!("whichpack", 503)
     })
     .register("buf_loadfile", |_name: S, _handle: f32| -> Result<(), _> {
         unimplemented_builtin!("buf_loadfile", 535)
     })
-    .register("buf_writefile", |_file: f32, _handle: f32, _start: f32, _count: f32| {
-        warn!("buf_writefile: files are read-only");
-        0.
-    })
+    .register(
+        "buf_writefile",
+        |_file: f32, _handle: f32, _start: QcOptional<f32>, _count: QcOptional<f32>| {
+            warn!("buf_writefile: files are read-only");
+            0.
+        },
+    )
     .register("writetofile", |file: f32, _e: Ent| -> Result<(), anyhow::Error> {
         // No file can be open for writing.
         Err(qc_error(format!("writetofile: file {file} is not open for writing")))
     })
-    .register("uri_get", |uri: S, _id: f32, _mime: S, _data: S| {
+    .register("uri_get", |uri: S, _id: f32, _mime: QcOptional<S>, _data: QcOptional<S>| {
         warn!(
             "uri_get: can't fetch {:?}, there's no HTTP client",
             String::from_utf8_lossy(string(&uri))

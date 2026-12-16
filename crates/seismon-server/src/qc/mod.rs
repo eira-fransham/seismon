@@ -98,7 +98,7 @@ pub fn server_storage() -> QcStorage {
 fn field_error(error: FieldError) -> anyhow::Error {
     match error {
         FieldError::NoSuchField { name } => storage::no_such_field(&name),
-        other => anyhow::format_err!("{}", other.to_string()),
+        other => anyhow::format_err!("{}", other),
     }
 }
 

@@ -8,8 +8,8 @@
 //! Each stub has the Rust signature of its QuakeC prototype, and returns an error until it is
 //! implemented. Calling one shuts CSQC down (see [`super::call_entry`]).
 
-use bevy_qcvm_scripting::NamespaceBuilder;
 use bevy_qcvm_scripting::QcString;
+use bevy_qcvm_scripting::{NamespaceBuilder, QcOptional, QcRest};
 
 use seismon_qc::stub::{Any, Ent, S, Vec3Arg, unimplemented_builtin};
 
@@ -20,7 +20,10 @@ pub fn polygon_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         // `void(string texturename, optional float flags, optional float is2d)`
         .register(
             "R_BeginPolygon",
-            |_texturename: S, _flags: f32, _is2d: f32| -> Result<(), anyhow::Error> {
+            |_texturename: S,
+             _flags: QcOptional<f32>,
+             _is2d: QcOptional<f32>|
+             -> Result<(), anyhow::Error> {
                 unimplemented_builtin!("R_BeginPolygon", 306)
             },
         )
@@ -102,24 +105,15 @@ pub fn csqc_only_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         |_org: Vec3Arg,
          _radius: f32,
          _lightcolours: Vec3Arg,
-         _style: f32,
-         _cubemapname: S,
-         _pflags: f32|
+         _style: QcOptional<f32>,
+         _cubemapname: QcOptional<S>,
+         _pflags: QcOptional<f32>|
          -> Result<f32, anyhow::Error> { unimplemented_builtin!("dynamiclight_add", 305) },
     )
     // `void(string evname, string evargs, ...)`
-    .register(
-        "sendevent",
-        |_evname: S,
-         _evargs: S,
-         _va0: Any,
-         _va1: Any,
-         _va2: Any,
-         _va3: Any,
-         _va4: Any,
-         _va5: Any|
-         -> Result<(), anyhow::Error> { unimplemented_builtin!("sendevent", 359) },
-    )
+    .register("sendevent", |_evname: S, _evargs: S, _args: QcRest| -> Result<(), anyhow::Error> {
+        unimplemented_builtin!("sendevent", 359)
+    })
     // `float()`
     .register("readbyte", || -> Result<f32, anyhow::Error> {
         unimplemented_builtin!("readbyte", 360)

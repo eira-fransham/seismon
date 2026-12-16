@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 
 use super::qc_string;
 use crate::{
@@ -68,17 +68,14 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("tokenize_console", |call: &mut QcCall, s: S| {
         with_vm_ctx(call, |ctx| Ok(set_tokens(ctx, text::tokenize(string(&s), true))))
     })
-    .register(
-        "tokenizebyseparator",
-        |call: &mut QcCall, s: S, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-            let separators = [&a, &b, &c, &d, &e, &f, &g];
-            let count = call.argc().saturating_sub(1).min(separators.len());
-            let separators = separators[..count].iter().map(|s| string(s)).collect::<Vec<_>>();
-            with_vm_ctx(call, |ctx| {
-                Ok(set_tokens(ctx, text::tokenize_by_separator(string(&s), &separators)))
-            })
-        },
-    )
+    .register("tokenizebyseparator", |call: &mut QcCall, s: S, first: S, rest: QcRest| {
+        let separators = std::iter::once(string(&first))
+            .chain(rest.iter().map(|arg| arg.str().as_bytes()))
+            .collect::<Vec<_>>();
+        with_vm_ctx(call, |ctx| {
+            Ok(set_tokens(ctx, text::tokenize_by_separator(string(&s), &separators)))
+        })
+    })
     .register("argv", |call: &mut QcCall, index: f32| {
         with_token(call, index, |token| match token {
             Some(token) => qc_string(&token.text),

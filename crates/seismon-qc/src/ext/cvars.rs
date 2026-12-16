@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy_mod_commands::{CmdKind, Registry};
 use bevy_qcvm_scripting::QcString;
 use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest};
 
 use super::qc_string;
 use seismon_core::console::ConsolePrint;
@@ -12,7 +12,7 @@ use seismon_core::console::ConsolePrint;
 use crate::{
     QC_CREATED_HELP,
     extension::SeismonExtension,
-    stub::{S, string},
+    stub::{S, rest_bytes, string},
     text::wildcmp,
     with_vm_ctx,
 };
@@ -122,9 +122,9 @@ impl SeismonExtension for CvarExtension {
 }
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
-    ns.register("registercvar", |call: &mut QcCall, name: S, value: S, _flags: f32| {
+    ns.register("registercvar", |call: &mut QcCall, name: S, value: S, flags: QcOptional<f32>| {
         // FTEQW ignores the default value unless the flags are passed too.
-        let value = if call.argc() > 2 { lossy(&value) } else { String::new() };
+        let value = if flags.is_some() { lossy(&value) } else { String::new() };
         with_vm_ctx(call, |ctx| {
             let mut registry = ctx.registry_mut()?;
             let name = lossy(&name);
@@ -182,10 +182,8 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("checkcommand", |call: &mut QcCall, name: S| {
         with_vm_ctx(call, |ctx| Ok(check_command(ctx.registry()?, &lossy(&name))))
     })
-    .register("print", |call: &mut QcCall, a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-        let args = [&a, &b, &c, &d, &e, &f, &g, &h];
-        let count = call.argc().clamp(1, args.len());
-        let text = args[..count].iter().flat_map(|s| string(s)).copied().collect::<Vec<_>>();
+    .register("print", |call: &mut QcCall, s: S, rest: QcRest| {
+        let text = rest_bytes(&s, &rest);
         with_vm_ctx(call, |ctx| {
             let console = ctx.console()?;
             console_print(ctx.world, console, &text);

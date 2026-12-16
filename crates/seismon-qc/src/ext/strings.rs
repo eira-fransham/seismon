@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest, qcvm::Type};
 use sha1::Digest as _;
 
 use super::{
@@ -13,16 +13,9 @@ use super::{
 };
 use crate::{
     extension::SeismonExtension,
-    stub::{Any, Ent, S, string},
+    stub::{Ent, S, rest_bytes, string},
     text, with_vm_ctx,
 };
-
-/// The first `argc - skip` of `args` (the variadic string arguments after `skip` fixed ones),
-/// concatenated.
-fn var_string(argc: usize, args: &[&S], skip: usize) -> Vec<u8> {
-    let count = argc.saturating_sub(skip).max(1).min(args.len());
-    args[..count].iter().flat_map(|s| string(s)).copied().collect()
-}
 
 /// Parses a number at the start of `s` like C's `atof`, returning 0 if there isn't one.
 pub fn atof(s: &[u8]) -> f32 {
@@ -163,24 +156,23 @@ fn compare(a: &[u8], b: &[u8], len: Option<usize>, case_insensitive: bool) -> f3
 /// of the string is the end. Unlike FTEQW's `strncmp` (but like DarkPlaces and FTEQW's
 /// `strncasecmp`), the second offset is used.
 fn compare_n(
-    argc: usize,
     a: &S,
     b: &S,
-    len: f32,
-    a_ofs: f32,
-    b_ofs: f32,
+    len: Option<f32>,
+    a_ofs: Option<f32>,
+    b_ofs: Option<f32>,
     case_insensitive: bool,
 ) -> f32 {
     let (a, b) = (string(a), string(b));
-    if argc <= 2 {
+    let Some(len) = len else {
         return compare(a, b, None, case_insensitive);
-    }
-    let offset = |s: &[u8], ofs: f32, present: bool| {
-        let ofs = if present { ofs as i64 } else { 0 };
+    };
+    let offset = |s: &[u8], ofs: Option<f32>| {
+        let ofs = ofs.map_or(0, |ofs| ofs as i64);
         if ofs < 0 || ofs as usize > s.len() { s.len() } else { ofs as usize }
     };
-    let a = &a[offset(a, a_ofs, argc > 3)..];
-    let b = &b[offset(b, b_ofs, argc > 4)..];
+    let a = &a[offset(a, a_ofs)..];
+    let b = &b[offset(b, b_ofs)..];
     compare(a, b, Some(len.max(0.) as usize), case_insensitive)
 }
 
@@ -405,13 +397,14 @@ fn strftime(local: bool, format: &[u8]) -> Vec<u8> {
 }
 
 /// `PF_itof`/`PF_utof` with a bit range: `count` bits of `value` from bit `shift`.
-fn bits(argc: usize, value: f32, shift: f32, count: f32) -> f32 {
-    if argc <= 1 {
+fn bits(value: f32, shift: Option<f32>, count: Option<f32>) -> f32 {
+    let Some(shift) = shift else {
         return value;
-    }
+    };
     let mut value = value as i64 as u32;
     value = value.checked_shr(shift as u32).unwrap_or(0);
-    let count = count as u32;
+    // A missing count is 0, as `void` was before optional arguments.
+    let count = count.unwrap_or(0.) as u32;
     if count != 32 {
         value &= 1u32.checked_shl(count).map_or(u32::MAX, |bit| bit - 1);
     }
@@ -446,13 +439,9 @@ impl SeismonExtension for StringHandlingExtension {
 
 fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     ns.register("strlen", |s: S| string(&s).len() as f32)
-        .register("strcat", |call: &mut QcCall, a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-            qc_string(var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g, &h], 0))
-        })
+        .register("strcat", |s: S, rest: QcRest| qc_string(rest_bytes(&s, &rest)))
         // Strings are reference counted, so "zoned" strings are just copies.
-        .register("strzone", |call: &mut QcCall, a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-            qc_string(var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g, &h], 0))
-        })
+        .register("strzone", |s: S, rest: QcRest| qc_string(rest_bytes(&s, &rest)))
         .register("strunzone", |_s: S| {})
         .register("substring", |s: S, start: f32, length: f32| {
             qc_string(substring(string(&s), start, length))
@@ -473,66 +462,51 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 Ok(qc_string(format!("entity {number}")))
             })
         })
-        .register("strstrofs", |call: &mut QcCall, s: S, sub: S, start: f32| {
-            let start = if call.argc() > 2 { start as i64 } else { 0 };
+        .register("strstrofs", |s: S, sub: S, start: QcOptional<f32>| {
+            let start = start.map_or(0, |start| start as i64);
             strstrofs(string(&s), string(&sub), start)
         })
-        .register("str2chr", |call: &mut QcCall, s: S, index: f32| {
+        .register("str2chr", |s: S, index: QcOptional<f32>| {
             let s = string(&s);
-            let mut index = if call.argc() > 1 { index as i64 } else { 0 };
+            let mut index = index.map_or(0, |index| index as i64);
             if index < 0 {
                 index += s.len() as i64;
             }
             usize::try_from(index).ok().and_then(|i| s.get(i)).map_or(0., |&c| f32::from(c))
         })
-        .register(
-            "chr2str",
-            |call: &mut QcCall, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
-                let chars = [a, b, c, d, e, f, g, h];
-                let count = call.argc().min(chars.len());
-                qc_string(chars[..count].iter().map(|&c| c as u32 as u8).collect::<Vec<_>>())
-            },
-        )
-        .register(
-            "strconv",
-            |call: &mut QcCall,
-             case: f32,
-             alpha: f32,
-             numbers: f32,
-             a: S,
-             b: S,
-             c: S,
-             d: S,
-             e: S| {
-                let s = var_string(call.argc(), &[&a, &b, &c, &d, &e], 3);
-                qc_string(strconv(case as i32, alpha as i32, numbers as i32, &s))
-            },
-        )
-        .register(
-            "strpad",
-            |call: &mut QcCall, pad: f32, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-                let s = var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g], 1);
-                qc_string(strpad(pad as i64, &s))
-            },
-        )
-        .register(
-            "infoadd",
-            |call: &mut QcCall, info: S, key: S, a: S, b: S, c: S, d: S, e: S, f: S| {
-                let value = var_string(call.argc(), &[&a, &b, &c, &d, &e, &f], 2);
-                qc_string(text::info_set(string(&info), string(&key), &value))
-            },
-        )
+        .register("chr2str", |first: f32, rest: QcRest| -> Result<QcString, anyhow::Error> {
+            let mut chars = vec![first as u32 as u8];
+            for arg in rest.iter() {
+                chars.push(arg.float()? as u32 as u8);
+            }
+            Ok(qc_string(chars))
+        })
+        .register("strconv", |case: f32, alpha: f32, numbers: f32, s: S, rest: QcRest| {
+            let s = rest_bytes(&s, &rest);
+            qc_string(strconv(case as i32, alpha as i32, numbers as i32, &s))
+        })
+        .register("strpad", |pad: f32, s: S, rest: QcRest| {
+            let s = rest_bytes(&s, &rest);
+            qc_string(strpad(pad as i64, &s))
+        })
+        .register("infoadd", |info: S, key: S, value: S, rest: QcRest| {
+            let value = rest_bytes(&value, &rest);
+            qc_string(text::info_set(string(&info), string(&key), &value))
+        })
         .register("infoget", |info: S, key: S| {
             qc_string(text::info_get(string(&info), string(&key)).unwrap_or_default())
         })
-        .register("strncmp", |call: &mut QcCall, a: S, b: S, len: f32, a_ofs: f32, b_ofs: f32| {
-            compare_n(call.argc(), &a, &b, len, a_ofs, b_ofs, false)
-        })
+        .register(
+            "strncmp",
+            |a: S, b: S, len: QcOptional<f32>, a_ofs: QcOptional<f32>, b_ofs: QcOptional<f32>| {
+                compare_n(&a, &b, len.0, a_ofs.0, b_ofs.0, false)
+            },
+        )
         .register("strcasecmp", |a: S, b: S| compare(string(&a), string(&b), None, true))
         .register(
             "strncasecmp",
-            |call: &mut QcCall, a: S, b: S, len: f32, a_ofs: f32, b_ofs: f32| {
-                compare_n(call.argc(), &a, &b, len, a_ofs, b_ofs, true)
+            |a: S, b: S, len: f32, a_ofs: QcOptional<f32>, b_ofs: QcOptional<f32>| {
+                compare_n(&a, &b, Some(len), a_ofs.0, b_ofs.0, true)
             },
         )
         .register("strlennocol", |s: S| text::visible_len(string(&s)) as f32)
@@ -546,41 +520,29 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             qc_string(strreplace(string(&search), string(&replace), string(&subject), true))
         })
         .register("strtrim", |s: S| qc_string(strtrim(string(&s))))
-        .register(
-            "strftime",
-            |call: &mut QcCall, local: f32, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-                qc_string(strftime(
-                    local != 0.,
-                    &var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g], 1),
-                ))
-            },
-        )
-        .register(
-            "crc16",
-            |call: &mut QcCall, insensitive: f32, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-                let mut s = var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g], 1);
-                if insensitive != 0. {
-                    s.make_ascii_lowercase();
+        .register("strftime", |local: f32, format: S, rest: QcRest| {
+            qc_string(strftime(local != 0., &rest_bytes(&format, &rest)))
+        })
+        .register("crc16", |insensitive: f32, s: S, rest: QcRest| {
+            let mut s = rest_bytes(&s, &rest);
+            if insensitive != 0. {
+                s.make_ascii_lowercase();
+            }
+            f32::from(crc16(&s))
+        })
+        .register("digest_hex", |digest: S, data: S, rest: QcRest| {
+            let data = rest_bytes(&data, &rest);
+            match digest_hex(string(&digest), &data) {
+                Some(hex) => qc_string(hex),
+                None => {
+                    warn!(
+                        "digest_hex: unknown digest {:?}",
+                        String::from_utf8_lossy(string(&digest))
+                    );
+                    QcString::NULL
                 }
-                f32::from(crc16(&s))
-            },
-        )
-        .register(
-            "digest_hex",
-            |call: &mut QcCall, digest: S, a: S, b: S, c: S, d: S, e: S, f: S, g: S| {
-                let data = var_string(call.argc(), &[&a, &b, &c, &d, &e, &f, &g], 1);
-                match digest_hex(string(&digest), &data) {
-                    Some(hex) => qc_string(hex),
-                    None => {
-                        warn!(
-                            "digest_hex: unknown digest {:?}",
-                            String::from_utf8_lossy(string(&digest))
-                        );
-                        QcString::NULL
-                    }
-                }
-            },
-        )
+            }
+        })
         .register("uri_escape", |s: S| qc_string(uri_escape(string(&s))))
         .register("uri_unescape", |s: S| qc_string(uri_unescape(string(&s))))
         .register("stoi", |s: S| strtol(string(&s), 10) as i32 as f32)
@@ -589,54 +551,40 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         .register("htos", |i: f32| qc_string(format!("{:08x}", i as i64 as u32)))
         .register("ftoi", |f: f32| f.trunc())
         .register("ftou", |f: f32| if f <= 0. { 0. } else { f.trunc() })
-        .register("itof", |call: &mut QcCall, value: f32, shift: f32, count: f32| {
-            bits(call.argc(), value, shift, count)
+        .register("itof", |value: f32, shift: QcOptional<f32>, count: QcOptional<f32>| {
+            bits(value, shift.0, count.0)
         })
-        .register("utof", |call: &mut QcCall, value: f32, shift: f32, count: f32| {
-            bits(call.argc(), value, shift, count)
+        .register("utof", |value: f32, shift: QcOptional<f32>, count: QcOptional<f32>| {
+            bits(value, shift.0, count.0)
         })
-        .register(
-            "sprintf",
-            |call: &mut QcCall,
-             format: S,
-             a: Any,
-             b: Any,
-             c: Any,
-             d: Any,
-             e: Any,
-             f: Any,
-             g: Any| {
-                let decoded = [a, b, c, d, e, f, g]
-                    .iter()
-                    .take(call.argc().saturating_sub(1))
-                    .map(|arg| AnyArg::decode(arg, call.worldspawn()))
-                    .collect::<Result<Vec<_>, anyhow::Error>>()?;
+        .register("sprintf", |call: &mut QcCall, format: S, rest: QcRest| {
+            let decoded = rest
+                .iter()
+                .map(|arg| AnyArg::decode(&arg.value(Type::AnyScalar)?, call.worldspawn()))
+                .collect::<Result<Vec<_>, anyhow::Error>>()?;
 
-                let vectors: [Option<Vec3>; 8] = std::array::from_fn(|i| call.vector_arg(i));
-                with_vm_ctx(call, |ctx| {
-                    let args = decoded
-                        .iter()
-                        .enumerate()
-                        .map(|(i, arg)| match arg {
-                            AnyArg::String(s) => {
-                                PrintfArg::String(s.as_bytes().unwrap_or_default())
-                            }
-                            // Entities are formatted as their numbers, like in DarkPlaces.
-                            AnyArg::Entity(e) => PrintfArg::Float(if *e == ctx.root {
-                                0.
-                            } else {
-                                ctx.storage.edict(ctx.world, *e).unwrap_or(0) as f32
-                            }),
-                            other => match vectors.get(i + 1).copied().flatten() {
-                                Some(v) => PrintfArg::Vector(v.to_array()),
-                                None => PrintfArg::Float(other.float()),
-                            },
-                        })
-                        .collect::<Vec<_>>();
-                    Ok(qc_string(sprintf(string(&format), &args)))
-                })
-            },
-        );
+            let vectors = rest.iter().map(|arg| arg.vector()).collect::<Vec<_>>();
+            with_vm_ctx(call, |ctx| {
+                let args = decoded
+                    .iter()
+                    .enumerate()
+                    .map(|(i, arg)| match arg {
+                        AnyArg::String(s) => PrintfArg::String(s.as_bytes().unwrap_or_default()),
+                        // Entities are formatted as their numbers, like in DarkPlaces.
+                        AnyArg::Entity(e) => PrintfArg::Float(if *e == ctx.root {
+                            0.
+                        } else {
+                            ctx.storage.edict(ctx.world, *e).unwrap_or(0) as f32
+                        }),
+                        other => match vectors.get(i).copied().flatten() {
+                            Some(v) => PrintfArg::Vector(v.to_array()),
+                            None => PrintfArg::Float(other.float()),
+                        },
+                    })
+                    .collect::<Vec<_>>();
+                Ok(qc_string(sprintf(string(&format), &args)))
+            })
+        });
 }
 
 #[cfg(test)]

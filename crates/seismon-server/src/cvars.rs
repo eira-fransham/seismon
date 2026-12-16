@@ -67,7 +67,7 @@ pub fn register_cvars(app: &mut EntityWorldMut) {
         .cvar("edgefriction", "2", "Friction multiplier when the player is about to walk off an edge")
         // TODO: This should be read-only, like in QSS and DarkPlaces.
         .cvar("pr_checkextension", "1", "1 if QuakeC can use checkextension to query engine extensions (read-only)")
-        .cvar("pr_jit", "0", "1 to compile QuakeC to native code using Cranelift. Requires map reload to take effect")
+        .cvar("pr_jit", "0", "Nonzero to compile QuakeC to native code using Cranelift. Requires map reload to take effect")
         .cvar_on_set(
             "sv_mintic",
             "0.013888889",
@@ -88,6 +88,6 @@ pub fn register_cvars(app: &mut EntityWorldMut) {
                     None => warn!("Invalid sys_ticrate {value:?}"),
                 }
             },
-            "Time between updates sent to clients, in seconds (0 to send every physics update)",
+            "Time between updates sent to remote clients, in seconds (0 to send every physics update). The local client of a listen server is sent every update",
         );
 }

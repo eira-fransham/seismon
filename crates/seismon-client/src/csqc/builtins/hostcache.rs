@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 
 use seismon_qc::{
     stub::{S, string},
@@ -127,7 +127,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("sethostcachemaskstring", |_mask: f32, _field: f32, _s: S, _op: f32| {})
     .register("sethostcachemasknumber", |_mask: f32, _field: f32, _n: f32, _op: f32| {})
     .register("resorthostcache", || {})
-    .register("refreshhostcache", |_purge: f32| {});
+    .register("refreshhostcache", |_purge: QcOptional<f32>| {});
 }
 
 #[cfg(test)]

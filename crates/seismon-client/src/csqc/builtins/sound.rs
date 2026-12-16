@@ -10,13 +10,13 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 use bevy_seedling::prelude::AudioSample;
 
 use crate::{
     Connection,
     csqc::{scene::CsqcScene, storage::csqc_storage},
-    sound::{MixerMessage, StartSound, StartStaticSound},
+    sound::{MixerMessage, SoundPosition, StartSound, StartStaticSound},
 };
 use seismon_physics::EntitySolid;
 use seismon_qc::{
@@ -101,13 +101,12 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
              sample: S,
              volume: f32,
              attenuation: f32,
-             speed_pct: f32,
-             flags: f32,
-             time_offset: f32| {
-                let argc = call.argc();
-                if (argc > 5 && speed_pct != 0. && speed_pct != 100.)
-                    || (argc > 6 && flags != 0.)
-                    || (argc > 7 && time_offset != 0.)
+             speed_pct: QcOptional<f32>,
+             flags: QcOptional<f32>,
+             time_offset: QcOptional<f32>| {
+                if speed_pct.is_some_and(|pct| pct != 0. && pct != 100.)
+                    || flags.is_some_and(|flags| flags != 0.)
+                    || time_offset.is_some_and(|offset| offset != 0.)
                 {
                     warn_once!("sound: pitch, flags and start times aren't supported");
                 }
@@ -118,16 +117,19 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                         return Ok(());
                     };
 
-                    let (entity, origin) = if entity == ctx.root {
+                    let (owner, position) = if entity == ctx.root {
                         let Some(world_entity) = client_worldspawn(ctx.world) else {
                             return Ok(());
                         };
-                        (world_entity, Vec3::ZERO)
+                        (
+                            world_entity,
+                            SoundPosition::Fixed { world: world_entity, origin: Vec3::ZERO },
+                        )
                     } else {
                         // Brush entities' sounds come from their middle, as in FTEQW.
                         let storage = csqc_storage(ctx.world, ctx.root);
                         let fields = ctx.world.get::<crate::csqc::storage::CsqcFields>(entity);
-                        let origin = match (storage, fields) {
+                        let offset = match (storage, fields) {
                             (Some(storage), Some(fields))
                                 if fields.float(storage.hot().solid) as i32
                                     == EntitySolid::Bsp as i32 =>
@@ -137,18 +139,18 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                             }
                             _ => Vec3::ZERO,
                         };
-                        (entity, origin)
+                        (entity, SoundPosition::Attached { offset })
                     };
 
                     mix(
                         ctx.world,
                         MixerMessage::StartSound(StartSound {
-                            entity,
+                            owner,
                             src,
                             ent_channel: channel as i32,
                             volume,
                             attenuation,
-                            origin,
+                            position,
                         }),
                     );
                     Ok(())
@@ -166,12 +168,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                         mix(
                             ctx.world,
                             MixerMessage::StartSound(StartSound {
-                                entity,
+                                owner: entity,
                                 src,
                                 ent_channel: 0,
                                 volume,
                                 attenuation,
-                                origin: origin.into(),
+                                position: SoundPosition::Fixed {
+                                    world: entity,
+                                    origin: origin.into(),
+                                },
                             }),
                         );
                     }
@@ -202,16 +207,19 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 })
             },
         )
-        .register("localsound", |call: &mut QcCall, sample: S, _channel: f32, volume: f32| {
-            let volume = if call.argc() > 2 { volume } else { 1. };
-            with_vm_ctx(call, |ctx| {
-                let name = String::from_utf8_lossy(string(&sample)).into_owned();
-                if let Some(src) = sound_handle(ctx.world, ctx.root, &name) {
-                    mix(ctx.world, MixerMessage::StartLocalSound { src, volume });
-                }
-                Ok(())
-            })
-        })
+        .register(
+            "localsound",
+            |call: &mut QcCall, sample: S, _channel: QcOptional<f32>, volume: QcOptional<f32>| {
+                let volume = volume.unwrap_or(1.);
+                with_vm_ctx(call, |ctx| {
+                    let name = String::from_utf8_lossy(string(&sample)).into_owned();
+                    if let Some(src) = sound_handle(ctx.world, ctx.root, &name) {
+                        mix(ctx.world, MixerMessage::StartLocalSound { src, volume });
+                    }
+                    Ok(())
+                })
+            },
+        )
         .register(
             "SetListener",
             |call: &mut QcCall,
@@ -219,8 +227,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
              forward: Vec3Arg,
              _right: Vec3Arg,
              up: Vec3Arg,
-             reverb: f32| {
-                if call.argc() > 4 && reverb != 0. {
+             reverb: QcOptional<f32>| {
+                if reverb.is_some_and(|reverb| reverb != 0.) {
                     warn_once!("SetListener: reverb types aren't supported");
                 }
                 with_vm_ctx(call, |ctx| {

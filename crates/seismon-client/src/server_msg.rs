@@ -26,7 +26,6 @@ pub struct ServerMsgCtx<'w, 's> {
     pub settings: Res<'w, SeismonGameSettings>,
     pub wall_time: Res<'w, Time<Real>>,
     pub asset_server: Res<'w, AssetServer>,
-    pub transforms: Query<'w, 's, &'static Transform>,
     pub level_stats: ResMut<'w, LevelStats>,
     pub intermission: ResMut<'w, HudIntermission>,
     /// The loaded CSQC, which may handle some messages instead of the engine.
@@ -239,9 +238,9 @@ impl ServerMsgCtx<'_, '_> {
             return;
         };
 
-        // Sometimes sounds get started on entities like triggers, which aren't networked.
-        // This takes that into account.
-        let entity =
+        // Sometimes sounds get started on entities like triggers, which aren't networked, so the
+        // sound is owned by the worldspawn instead.
+        let owner =
             state.server_entity_to_client_entity.get(&entity_id).cloned().unwrap_or_else(|| {
                 trace!("starting sound on non-networked entity {entity_id} at {position}");
 
@@ -250,20 +249,19 @@ impl ServerMsgCtx<'_, '_> {
 
         trace!("starting sound with id {} on entity {} channel {}", sound_id, entity_id, channel);
 
-        let entity_origin =
-            self.transforms.get(entity).map(|trans| trans.translation).unwrap_or_default();
-
-        let origin = position - entity_origin;
         let volume = volume.unwrap_or(DEFAULT_SOUND_PACKET_VOLUME);
         let attenuation = attenuation.unwrap_or(DEFAULT_SOUND_PACKET_ATTENUATION);
         if let Some(sound) = state.sounds.get(sound_id as usize) {
+            // Like `S_StartSound`, the sound stays where the server says it started, rather than
+            // following the entity: the entity may not have been sent this frame, or ever (e.g.
+            // a player without a model), so its client transform can't be trusted.
             self.commands.write_message(MixerMessage::StartSound(StartSound {
-                entity,
+                owner,
                 src: sound.sample.clone(),
                 ent_channel: channel,
                 volume: volume as f32 / 255.0,
                 attenuation,
-                origin,
+                position: SoundPosition::Fixed { world: state.worldspawn, origin: position },
             }));
         }
     }
@@ -370,6 +368,8 @@ impl ServerMsgCtx<'_, '_> {
         .write_commands(worldspawn, &mut self.commands);
     }
 
+    /// Runs commands sent with `stufftext`. They all run in one stream, as QuakeC can split a
+    /// command across several `stuffcmd`s, or `wait` in one and expect the next to be delayed.
     pub fn stuff_text(&mut self, text: QString) {
         let Some(text) = self.conn.stuff_text.push(&text.to_str()) else {
             return;
@@ -378,9 +378,8 @@ impl ServerMsgCtx<'_, '_> {
         let commands = bevy_mod_commands::parse::commands(&text);
         match commands {
             Ok(("", parsed)) => {
-                for command in parsed {
-                    self.commands.trigger(RunCmd::new(*self.client, command));
-                }
+                self.commands
+                    .trigger(RunCmd::sequence(*self.client, parsed).in_stream::<StuffTextStream>());
             }
             Ok((rest, _)) => {
                 warn!("Failed to parse `stufftext` (remaining text: {rest:?})");
@@ -451,3 +450,7 @@ impl ServerMsgCtx<'_, '_> {
         }
     }
 }
+
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands sent by the server with
+/// `stufftext`.
+pub struct StuffTextStream;

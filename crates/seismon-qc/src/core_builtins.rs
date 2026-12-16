@@ -13,14 +13,14 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 use bevy_mod_commands::{CmdTextBuffer, ConsoleError, CvarValue, RunCmd};
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 use dashmap::DashSet;
 
 use super::{
     QcValue, QcVmCtx,
-    ext::entities::edict_of,
+    ext::{entities::edict_of, strings::atof},
     qc_error,
-    stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, string, todo_builtin, var_string},
+    stub::{Ent, Fld, MaybeRemoved, S, Vec3Arg, rest_string, string, todo_builtin},
     with_vm_ctx,
 };
 use seismon_core::math::{AngleVectors, angle_vectors, vec_to_angles};
@@ -81,48 +81,24 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("normalize", |v: Vec3Arg| -> [f32; 3] {
         Vec3::from(v).normalize_or_zero().to_array()
     })
-    .register(
-        "error",
-        |call: &mut QcCall,
-         a: S,
-         b: S,
-         c: S,
-         d: S,
-         e: S,
-         f: S,
-         g: S,
-         h: S|
-         -> Result<(), anyhow::Error> {
-            let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(call, |ctx| Err(report_error(ctx, "Error", &msg)?))
-        },
-    )
-    .register(
-        "objerror",
-        |call: &mut QcCall,
-         a: S,
-         b: S,
-         c: S,
-         d: S,
-         e: S,
-         f: S,
-         g: S,
-         h: S|
-         -> Result<(), anyhow::Error> {
-            let msg = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
-            with_vm_ctx(call, |ctx| {
-                let err = report_error(ctx, "Object error", &msg)?;
+    .register("error", |call: &mut QcCall, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+        let msg = rest_string(&s, &rest);
+        with_vm_ctx(call, |ctx| Err(report_error(ctx, "Error", &msg)?))
+    })
+    .register("objerror", |call: &mut QcCall, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+        let msg = rest_string(&s, &rest);
+        with_vm_ctx(call, |ctx| {
+            let err = report_error(ctx, "Object error", &msg)?;
 
-                // Unlike `error`, this also removes `self`.
-                let self_id = ctx.entity_global("self")?;
-                if self_id != ctx.root {
-                    ctx.storage.free(ctx.world, self_id)?;
-                }
+            // Unlike `error`, this also removes `self`.
+            let self_id = ctx.entity_global("self")?;
+            if self_id != ctx.root {
+                ctx.storage.free(ctx.world, self_id)?;
+            }
 
-                Err(err)
-            })
-        },
-    )
+            Err(err)
+        })
+    })
     .register("vlen", |v: Vec3Arg| Vec3::from(v).length())
     .register("vectoyaw", |v: Vec3Arg| vec_to_angles(v.into()).y)
     .register("spawn", |call: &mut QcCall| {
@@ -151,8 +127,8 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(entity)
         })
     })
-    .register("dprint", |a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-        let string = var_string(&[&a, &b, &c, &d, &e, &f, &g, &h]);
+    .register("dprint", |s: S, rest: QcRest| {
+        let string = rest_string(&s, &rest);
         debug!("DPRINT: {string}");
     })
     .register("ftos", |f: f32| QcString::from(&*ftos(f)))
@@ -168,12 +144,12 @@ pub fn core_builtins<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("cvar", |call: &mut QcCall, name: S| {
         with_vm_ctx(call, |ctx| {
             let name = String::from_utf8_lossy(string(&name)).into_owned();
-            let f: f32 = match ctx.registry()?.read_cvar(&name) {
-                Ok(f) => f,
+            let f = match ctx.registry()?.cvar_value(&name) {
+                Ok(value) => cvar_number(&value),
                 Err(ConsoleError::NoSuchCvar { .. })
                     if let Some(value) = ctx.fallback_cvar(&name) =>
                 {
-                    value.read().unwrap_or_default()
+                    cvar_number(value)
                 }
                 Err(e) => {
                     if !CVARS_WARNED.contains(&name) {
@@ -339,6 +315,14 @@ fn next_ent(ctx: &mut QcVmCtx<'_>, start: Entity) -> Entity {
     ctx.storage.next_edict(ctx.world, start).map(|(_, ent)| ent).unwrap_or(ctx.root)
 }
 
+/// A cvar's value as a number for QuakeC's `cvar`.
+///
+/// Like `Cvar_VariableValue`, this reads the number at the start of the value and ignores the
+/// rest, e.g. QuakeRally sets `teamplay` to "0?Rally1.2".
+fn cvar_number(value: &CvarValue) -> f32 {
+    atof(value.as_str().as_bytes())
+}
+
 /// Queues console commands on `console`, as `localcmd` does.
 ///
 /// Like `Cbuf_AddText`, text is buffered on `console` until it ends in a newline, as QuakeC often
@@ -363,10 +347,13 @@ pub fn local_cmd(world: &mut World, console: Entity, text: &[u8]) {
         }
     };
 
-    for cmd in cmds {
-        world.trigger(cmd);
-    }
+    // All `localcmd` text runs in one stream, so that a `wait` delays the commands of later
+    // `localcmd`s, as in Quake.
+    world.trigger(cmds.in_stream::<LocalCmdStream>());
 }
+
+/// The [`CmdStream`](bevy_mod_commands::CmdStream) of commands queued with `localcmd`.
+pub struct LocalCmdStream;
 
 /// Formats a float in the format expected by QuakeC.
 ///
@@ -389,6 +376,13 @@ pub fn vtos(v: Vec3) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cvar_reads_leading_number() {
+        assert_eq!(cvar_number(&CvarValue::from("0?Rally1.2")), 0.);
+        assert_eq!(cvar_number(&CvarValue::from("2.5")), 2.5);
+        assert_eq!(cvar_number(&CvarValue::from("not a number")), 0.);
+    }
 
     #[test]
     fn ftos_vtos_match_quake() {

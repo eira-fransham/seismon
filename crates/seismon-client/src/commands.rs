@@ -1,10 +1,11 @@
-use std::{marker::PhantomData, ops::ControlFlow};
+use std::{collections::HashMap, marker::PhantomData, ops::ControlFlow};
 
 use bevy::{asset::LoadState, prelude::*};
 use bevy_mod_commands::{
-    AliasInfo, CName, Cmd, CmdRegistry, CommandIncomplete, ExecResult, PendingCommands,
-    RegisterCmdExt as _,
+    AliasInfo, CName, Cmd, CmdKind, CmdRegistry, CommandImpl, CommandIncomplete, ExecResult,
+    PendingCommands, RegisterCmdExt as _,
 };
+use bevy_seedling::prelude::AudioSample;
 use clap::Parser;
 
 use crate::NewConnection;
@@ -276,6 +277,72 @@ pub fn register_commands(client: &mut EntityWorldMut) {
         marker: PhantomData,
     });
 
+    /// The sound `name`, relative to `sound/`, with `.wav` added if it has no extension, like
+    /// Quake's `S_Play`. Sounds stay loaded in `cache`, so that playing one again doesn't
+    /// have to wait for it to load.
+    fn play_sound(
+        asset_server: &AssetServer,
+        cache: &mut HashMap<String, Handle<AudioSample>>,
+        name: &str,
+    ) -> Handle<AudioSample> {
+        cache
+            .entry(name.to_owned())
+            .or_insert_with(|| {
+                let ext = if name.contains('.') { "" } else { ".wav" };
+                asset_server.load(format!("sound/{name}{ext}"))
+            })
+            .clone()
+    }
+
+    #[derive(Parser)]
+    #[command(name = "play", about = "Play sounds, relative to sound/")]
+    struct Play {
+        #[arg(value_name = "SOUND")]
+        sounds: Vec<String>,
+    }
+
+    client.command(
+        |In((_, Play { sounds })): In<(Entity, Play)>,
+         asset_server: Res<AssetServer>,
+         mut cache: Local<HashMap<String, Handle<AudioSample>>>,
+         mut events: MessageWriter<MixerMessage>| {
+            for name in sounds {
+                let src = play_sound(&asset_server, &mut cache, &name);
+                events.write(MixerMessage::StartLocalSound { src, volume: 1. });
+            }
+            ExecResult::default()
+        },
+    );
+
+    #[derive(Parser)]
+    #[command(name = "playvol", about = "Play sounds at the given volumes, relative to sound/")]
+    struct PlayVol {
+        /// Pairs of a sound and its volume, from 0 to 1.
+        #[arg(value_name = "SOUND VOLUME")]
+        sounds_and_volumes: Vec<String>,
+    }
+
+    client.command(
+        |In((_, PlayVol { sounds_and_volumes })): In<(Entity, PlayVol)>,
+         asset_server: Res<AssetServer>,
+         mut cache: Local<HashMap<String, Handle<AudioSample>>>,
+         mut events: MessageWriter<MixerMessage>|
+         -> ExecResult {
+            let mut errors = String::new();
+            for pair in sounds_and_volumes.chunks(2) {
+                let [name, volume] = pair else {
+                    errors.push_str(&format!("No volume given for \"{}\"\n", pair[0]));
+                    continue;
+                };
+                // Like Quake's `Q_atof`, an unparseable volume is 0.
+                let volume = volume.parse().unwrap_or(0.);
+                let src = play_sound(&asset_server, &mut cache, name);
+                events.write(MixerMessage::StartLocalSound { src, volume });
+            }
+            errors.trim_end().to_owned().into()
+        },
+    );
+
     #[derive(Parser)]
     #[command(name = "music", about = "Play a named music track")]
     struct Music {
@@ -340,8 +407,12 @@ pub fn register_commands(client: &mut EntityWorldMut) {
     #[derive(Parser)]
     #[command(name = "alias", about = "Make an alias command")]
     struct Alias {
+        /// `+foo` and `-foo` define what `+foo` and `-foo` (e.g. from a key binding) run.
+        #[arg(allow_hyphen_values = true)]
         alias_name: Option<String>,
-        commands: Option<String>,
+        /// The commands to run, separated by `;`. Further arguments are joined with spaces.
+        #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
+        commands: Vec<String>,
     }
 
     client.command(
@@ -351,34 +422,38 @@ pub fn register_commands(client: &mut EntityWorldMut) {
                 return ExecResult::default();
             };
 
-            match (alias_name, commands) {
-                (None, None) => {
+            match (alias_name, &commands[..]) {
+                (None, _) => {
                     let aliases = registry.aliases();
 
                     // TODO: There's probably a better way to do this
                     let mut count = 0;
-                    let alias_text = aliases.flat_map(|AliasInfo { name, target, help: _ }| {
+                    let alias_text = aliases.flat_map(|AliasInfo { name, body, help: _ }| {
                         count += 1;
-                        ["    ", name, ": ", target, "\n"]
+                        ["    ", name, ": ", body, "\n"]
                     });
                     let mut out = String::new();
                     for text in alias_text {
                         out.push_str(text);
                     }
                     out.push_str(&count.to_string());
-                    out.push_str("alias command(s)");
+                    out.push_str(" alias command(s)");
 
                     out.into()
                 }
 
-                (Some(from), Some(to)) => {
-                    registry.alias(from, to);
+                (Some(name), []) => match registry.get(&name[..]) {
+                    Some(CommandImpl { kind: CmdKind::Alias(body), .. }) => {
+                        format!("\"{name}\" = \"{body}\"").into()
+                    }
+                    _ => format!("No alias \"{name}\"").into(),
+                },
+
+                (Some(name), commands) => {
+                    registry.alias(name, commands.join(" "));
 
                     ExecResult::default()
                 }
-
-                // TODO: Alias info for just one alias
-                _ => String::new().into(),
             }
         },
     );

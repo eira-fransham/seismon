@@ -3,7 +3,7 @@
 
 use bevy::{prelude::*, window::PrimaryWindow};
 use bevy_qcvm_scripting::QcString;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest};
 
 use crate::{
     ClientRoot, Connection, InputHistory, LocalServer, SeismonGameSettings,
@@ -230,21 +230,23 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
                 .unwrap_or(0) as f32)
         })
     })
-    .register("getstatf", |call: &mut QcCall, stat: f32, first_bit: f32, bit_count: f32| {
-        let argc = call.argc();
-        with_vm_ctx(call, |ctx| {
-            let value = client_state(ctx.world)
-                .and_then(|s| s.stats.get(stat.max(0.) as usize).copied())
-                .unwrap_or(0);
-            if argc <= 1 {
-                return Ok(value as f32);
-            }
-            let count = if argc > 2 { bit_count as u32 } else { 1 };
-            let bits = (value as u32).checked_shr(first_bit as u32).unwrap_or(0);
-            let mask = 1u32.checked_shl(count).map_or(u32::MAX, |bit| bit - 1);
-            Ok((bits & mask) as f32)
-        })
-    })
+    .register(
+        "getstatf",
+        |call: &mut QcCall, stat: f32, first_bit: QcOptional<f32>, bit_count: QcOptional<f32>| {
+            with_vm_ctx(call, |ctx| {
+                let value = client_state(ctx.world)
+                    .and_then(|s| s.stats.get(stat.max(0.) as usize).copied())
+                    .unwrap_or(0);
+                let Some(first_bit) = first_bit.0 else {
+                    return Ok(value as f32);
+                };
+                let count = bit_count.map_or(1, |count| count as u32);
+                let bits = (value as u32).checked_shr(first_bit as u32).unwrap_or(0);
+                let mask = 1u32.checked_shl(count).map_or(u32::MAX, |bit| bit - 1);
+                Ok((bits & mask) as f32)
+            })
+        },
+    )
     // Quake servers have no string stats.
     .register("getstats", |_stat: f32| QcString::NULL)
     .register("getplayerkeyvalue", |call: &mut QcCall, player: f32, key: S| {
@@ -256,36 +258,26 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         })
     })
-    .register("getplayerkeyfloat", |call: &mut QcCall, player: f32, key: S, assume: f32| {
-        let argc = call.argc();
-        with_vm_ctx(call, |ctx| {
-            let players = client_state(ctx.world).map(|s| s.players.as_slice()).unwrap_or_default();
-            let value = player_slot(players, player)
-                .map(|slot| player_key(players, slot, &lossy(&key)))
-                .unwrap_or_default();
-            Ok(if !value.is_empty() {
-                atof(value.as_bytes())
-            } else if argc > 2 {
-                assume
-            } else {
-                0.
+    .register(
+        "getplayerkeyfloat",
+        |call: &mut QcCall, player: f32, key: S, assume: QcOptional<f32>| {
+            with_vm_ctx(call, |ctx| {
+                let players =
+                    client_state(ctx.world).map(|s| s.players.as_slice()).unwrap_or_default();
+                let value = player_slot(players, player)
+                    .map(|slot| player_key(players, slot, &lossy(&key)))
+                    .unwrap_or_default();
+                Ok(if !value.is_empty() { atof(value.as_bytes()) } else { assume.unwrap_or(0.) })
             })
-        })
-    })
+        },
+    )
     .register("serverkey", |call: &mut QcCall, key: S| {
         with_vm_ctx(call, |ctx| Ok(non_empty(server_key(ctx.world, &lossy(&key)))))
     })
-    .register("serverkeyfloat", |call: &mut QcCall, key: S, assume: f32| {
-        let argc = call.argc();
+    .register("serverkeyfloat", |call: &mut QcCall, key: S, assume: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             let value = server_key(ctx.world, &lossy(&key));
-            Ok(if !value.is_empty() {
-                atof(value.as_bytes())
-            } else if argc > 1 {
-                assume
-            } else {
-                0.
-            })
+            Ok(if !value.is_empty() { atof(value.as_bytes()) } else { assume.unwrap_or(0.) })
         })
     })
     .register("isdemo", |call: &mut QcCall| {
@@ -313,15 +305,22 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             .and_then(|input| hooks::input_number(&input))
             .map_or(-1., |number| number as f32)
     })
-    .register("getkeybind", |call: &mut QcCall, key: f32, _bindmap: f32, _modifier: f32| {
-        with_vm_ctx(call, |ctx| Ok(qc_string(key_binding(ctx.world, key))))
-    })
+    .register(
+        "getkeybind",
+        |call: &mut QcCall, key: f32, _bindmap: QcOptional<f32>, _modifier: QcOptional<f32>| {
+            with_vm_ctx(call, |ctx| Ok(qc_string(key_binding(ctx.world, key))))
+        },
+    )
     .register(
         "setkeybind",
-        |call: &mut QcCall, key: f32, binding: S, bindmap: f32, _modifier: f32| {
+        |call: &mut QcCall,
+         key: f32,
+         binding: S,
+         bindmap: QcOptional<f32>,
+         _modifier: QcOptional<f32>| {
             with_vm_ctx(call, |ctx| {
                 // There's only one bind map.
-                if bindmap != 0. {
+                if bindmap.unwrap_or(0.) != 0. {
                     return Ok(0.);
                 }
                 let Some(input) = hooks::number_input(key as u32) else {
@@ -341,12 +340,12 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("findkeysforcommand", |call: &mut QcCall, command: S, _bindmap: f32| {
+    .register("findkeysforcommand", |call: &mut QcCall, command: S, _bindmap: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             Ok(qc_string(format_keys_for_command(&keys_for_command(ctx.world, &lossy(&command)))))
         })
     })
-    .register("findkeysforcommandex", |call: &mut QcCall, command: S, _bindmap: f32| {
+    .register("findkeysforcommandex", |call: &mut QcCall, command: S, _bindmap: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             let names = keys_for_command(ctx.world, &lossy(&command))
                 .into_iter()
@@ -369,9 +368,9 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         "setcursormode",
         |call: &mut QcCall,
          enabled: f32,
-         _image: S,
-         _hotspot: seismon_qc::stub::Vec3Arg,
-         _scale: f32| {
+         _image: QcOptional<S>,
+         _hotspot: QcOptional<seismon_qc::stub::Vec3Arg>,
+         _scale: QcOptional<f32>| {
             with_vm_ctx(call, |ctx| {
                 ctx.world.insert_resource(CsqcCursor { enabled: enabled != 0. });
                 Ok(())
@@ -396,7 +395,7 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("getresolution", |call: &mut QcCall, mode: f32, _fullscreen: f32| {
+    .register("getresolution", |call: &mut QcCall, mode: f32, _fullscreen: QcOptional<f32>| {
         with_vm_ctx(call, |ctx| {
             // Only the current mode is known.
             if mode != -1. && mode != 0. {
@@ -432,7 +431,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         })
     })
-    .register("gettimed", |call: &mut QcCall, kind: f32| {
+    .register("gettimed", |call: &mut QcCall, kind: QcOptional<f32>| {
+        let kind = kind.unwrap_or(0.);
         with_vm_ctx(call, |ctx| {
             // FTEQW's `GETTIME_*`: 5 is the simulation time, and the rest are real time.
             Ok(if kind == 5. {
@@ -442,16 +442,15 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         })
     })
-    .register("registercommand", |call: &mut QcCall, name: S, _description: S| {
+    .register("registercommand", |call: &mut QcCall, name: S, _description: QcOptional<S>| {
         with_vm_ctx(call, |ctx| {
             ctx.world.get_resource_or_init::<CsqcCommands>().0.insert(lossy(&name));
             Ok(())
         })
     })
-    .register("cprint", |call: &mut QcCall, a: S, b: S, c: S, d: S, e: S, f: S, g: S, h: S| {
-        let args = [&a, &b, &c, &d, &e, &f, &g, &h];
-        let count = call.argc().clamp(1, args.len());
-        let text = args[..count].iter().flat_map(|s| string(s)).copied().collect::<Vec<_>>();
+    .register("cprint", |call: &mut QcCall, s: S, rest: QcRest| {
+        let mut text = string(&s).to_vec();
+        text.extend(rest.concat_bytes());
         with_vm_ctx(call, |ctx| {
             let time = *ctx.world.resource::<Time<Real>>();
             if let Some(mut console) = ctx.world.get_resource_mut::<ConsoleOutput>() {
@@ -460,8 +459,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             Ok(())
         })
     })
-    .register("getentitytoken", |call: &mut QcCall, reset: S| {
-        let reset = (call.argc() > 0).then(|| string(&reset).to_vec());
+    .register("getentitytoken", |call: &mut QcCall, reset: QcOptional<S>| {
+        let reset = reset.as_ref().map(|reset| string(reset).to_vec());
         with_vm_ctx(call, |ctx| {
             let map = (reset.as_deref().is_none_or(<[u8]>::is_empty)
                 && ctx.world.get::<EntityTokens>(ctx.root).is_none_or(|t| t.data.is_none()))

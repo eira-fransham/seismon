@@ -6,7 +6,7 @@
 //! so `particleeffectnum` only knows FTEQW's names for those ([`EFFECTS`]).
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional};
 
 use crate::{
     Connection,
@@ -172,8 +172,8 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
             })
         },
     )
-    .register("te_gunshot", |call: &mut QcCall, origin: Vec3Arg, count: f32| {
-        let count = if call.argc() > 1 { count } else { 1. };
+    .register("te_gunshot", |call: &mut QcCall, origin: Vec3Arg, count: QcOptional<f32>| {
+        let count = count.unwrap_or(1.);
         with_vm_ctx(call, |ctx| {
             let event = point_particles(PointEffect::Gunshot, origin.into(), Vec3::ZERO, count);
             ctx.world.write_message(event);
@@ -228,10 +228,13 @@ pub fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
     .register("particleeffectnum", |name: S| effect_number(&String::from_utf8_lossy(string(&name))))
     .register(
         "pointparticles",
-        |call: &mut QcCall, number: f32, origin: Vec3Arg, direction: Vec3Arg, count: f32| {
-            let argc = call.argc();
-            let direction = if argc > 2 { Vec3::from(direction) } else { Vec3::ZERO };
-            let count = if argc > 3 { count } else { 1. };
+        |call: &mut QcCall,
+         number: f32,
+         origin: Vec3Arg,
+         direction: QcOptional<Vec3Arg>,
+         count: QcOptional<f32>| {
+            let direction = direction.map_or(Vec3::ZERO, Vec3::from);
+            let count = count.unwrap_or(1.);
             with_vm_ctx(call, |ctx| {
                 match effect(number) {
                     Some(CsqcEffect::Point(effect)) => {

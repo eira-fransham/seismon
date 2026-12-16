@@ -16,7 +16,6 @@ seismon-qstr.workspace = true
 bevy_mod_commands.workspace = true
 
 anyhow.workspace = true
-arrayvec.workspace = true
 bevy.workspace = true
 bevy_qcvm_scripting.workspace = true
 chrono.workspace = true

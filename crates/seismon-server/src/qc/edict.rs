@@ -97,6 +97,8 @@ impl EdictTable {
 
     /// Frees slot `edict`. Does nothing if it is already free.
     pub fn free(&mut self, edict: u16) {
+        debug_assert_ne!(edict, 0, "worldspawn's slot can't be freed");
+
         let Some(slot) = self.slots.get_mut(edict as usize) else {
             return;
         };

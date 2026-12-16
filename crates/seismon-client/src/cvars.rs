@@ -45,7 +45,7 @@ pub fn register_cvars(client: &mut EntityWorldMut) {
     client.cvar(
         "cl_anglespeedkey",
         "1.5",
-        "sets the speed that the direction keys change the view angle",
+        "the multiplier for the speed the view turns with the keyboard while +speed is held",
     );
     client.cvar(
         "cl_backspeed",
@@ -91,14 +91,17 @@ pub fn register_cvars(client: &mut EntityWorldMut) {
     client.cvar("cl_rollspeed", "200", "the speed threshold at which the camera starts to tilt");
     client.cvar("cl_drawhud", "1", "whether to draw the HUD");
     client.cvar("cl_shownet", "0", "toggle the display of current net status");
-    client.cvar("cl_sidespeed", "400", "the base speed you move when pressing +left and +right");
+    client.cvar(
+        "cl_sidespeed",
+        "400",
+        "the base speed you move when pressing +moveleft and +moveright",
+    );
     client.cvar("viewsize", "100", "set display size (ignored, but can be used to hide the hud)");
     client.cvar("cl_upspeed", "200", "the base speed you move when pressing +moveup and +movedown");
-    // TODO: How is this different from `cl_anglespeedkey`?
     client.cvar(
         "cl_yawspeed",
         "140",
-        "sets the speed that the direction keys change the view angle",
+        "the speed that +left and +right turn the view, in degrees per second",
     );
 
     client
@@ -136,6 +139,11 @@ pub fn register_cvars(client: &mut EntityWorldMut) {
         "gl_cshiftpercent",
         "100",
         "scales the strength of screen color shifts (damage, powerups, liquids etc), in percent",
+    );
+    client.cvar(
+        "r_drawviewmodel",
+        Cvar::new("1").archive(),
+        "whether to draw the weapon model (0: hidden, 1: drawn, in between: translucent)",
     );
     client.cvar(
         "r_skyfog",

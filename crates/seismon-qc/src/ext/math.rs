@@ -2,15 +2,19 @@
 
 use bevy::prelude::*;
 use bevy_qcvm_scripting::qcvm::{BuiltinListDefs, QcDefs};
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcOptional, QcRest};
 
 use crate::{QcValue, extension::SeismonExtension, stub::Vec3Arg, with_vm_ctx};
 
-/// The smallest (or with `max`, the largest) of the first `argc` of `args`, like `PF_min` and
-/// `PF_max`. With fewer than 2 arguments, this is the first.
-pub fn min_max(args: &[f32], argc: usize, max: bool) -> f32 {
-    let args = &args[..argc.clamp(1, args.len())];
-    args.iter().copied().reduce(|a, b| if (b > a) == max { b } else { a }).unwrap_or(0.)
+/// The smallest (or with `max`, the largest) of `args`, like `PF_min` and `PF_max`, or 0 if there
+/// are none.
+pub fn min_max(args: impl IntoIterator<Item = f32>, max: bool) -> f32 {
+    args.into_iter().reduce(|a, b| if (b > a) == max { b } else { a }).unwrap_or(0.)
+}
+
+/// [`min_max`] of `a`, `b` and the rest of the arguments of `min` or `max`, read as floats.
+fn min_max_rest(a: f32, b: f32, rest: QcRest<'_>, max: bool) -> anyhow::Result<f32> {
+    rest.iter().try_fold(min_max([a, b], max), |acc, arg| Ok(min_max([acc, arg.float()?], max)))
 }
 
 /// `PF_bound`: `val` clamped to `minimum..=maximum`, preferring `maximum` if they're reversed.
@@ -115,22 +119,15 @@ fn register<N: 'static>(ns: &mut NamespaceBuilder<'_, N>) {
         .register("atan", f32::atan)
         .register("atan2", f32::atan2)
         .register("pow", f32::powf)
-        .register("log", |call: &mut QcCall, v: f32, base: f32| {
+        .register("log", |v: f32, base: QcOptional<f32>| {
             let r = f64::from(v).ln();
-            (if call.argc() > 1 { r / f64::from(base).ln() } else { r }) as f32
+            (match base.0 {
+                Some(base) => r / f64::from(base).ln(),
+                None => r,
+            }) as f32
         })
-        .register(
-            "min",
-            |call: &mut QcCall, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
-                min_max(&[a, b, c, d, e, f, g, h], call.argc(), false)
-            },
-        )
-        .register(
-            "max",
-            |call: &mut QcCall, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32| {
-                min_max(&[a, b, c, d, e, f, g, h], call.argc(), true)
-            },
-        )
+        .register("min", |a: f32, b: f32, rest: QcRest| min_max_rest(a, b, rest, false))
+        .register("max", |a: f32, b: f32, rest: QcRest| min_max_rest(a, b, rest, true))
         .register("bound", bound)
         .register("mod", modulo)
         .register("bitshift", bitshift)
@@ -165,13 +162,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn min_and_max_use_argc() {
-        let args = [3., 1., 2., 0., 0., 0., 0., 0.];
-        assert_eq!(min_max(&args, 2, false), 1.);
-        assert_eq!(min_max(&args, 3, true), 3.);
-        // The zeros past `argc` aren't arguments.
-        assert_eq!(min_max(&args, 3, false), 1.);
-        assert_eq!(min_max(&args, 0, false), 3.);
+    fn min_and_max() {
+        assert_eq!(min_max([3., 1.], false), 1.);
+        assert_eq!(min_max([3., 1., 2.], true), 3.);
+        assert_eq!(min_max([3., 1., 2.], false), 1.);
+        assert_eq!(min_max([3.], false), 3.);
+        assert_eq!(min_max([], false), 0.);
     }
 
     #[test]

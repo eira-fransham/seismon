@@ -197,6 +197,14 @@ pub fn build_client_app(config: ClientAppConfig) -> App {
                 // control whether the custom HUD is used.
                 "cl_upspeed",
                 "hudstyle",
+                // QuakeRally reads these from the server.
+                "cl_forwardspeed",
+                "cl_backspeed",
+                "cl_sidespeed",
+                "cl_movespeedkey",
+                "cl_anglespeedkey",
+                "cl_rollangle",
+                "cl_bob",
             ],
         })
         .add_plugins(listen_server)
@@ -409,6 +417,6 @@ fn configure_client(client: &mut EntityWorldMut, stuff_cmds: Vec<Cmd>) {
         );
 
     if let Some(mut pending) = client.get_mut::<PendingCommands>() {
-        pending.push_back(Cmd::parse("exec quake.rc").unwrap());
+        pending.push_sequence([Cmd::parse("exec quake.rc").unwrap()]);
     }
 }

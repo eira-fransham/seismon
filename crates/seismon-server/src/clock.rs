@@ -5,8 +5,8 @@
 //! Bevy's `FixedMain` schedules, which other code in the same app may use with a different
 //! timestep.
 //!
-//! Each tick steps the game. Snapshots of the game are sent to clients less often
-//! (`sys_ticrate`).
+//! Each tick steps the game. Snapshots of the game may be sent to remote clients less often
+//! (`sys_ticrate`); the local client of a listen server is sent one every tick.
 
 use std::time::Duration;
 

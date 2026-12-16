@@ -18,6 +18,7 @@ mod cvar;
 pub mod de;
 mod error;
 mod exec;
+mod lowercase;
 pub mod parse;
 mod register;
 mod registry;
@@ -30,7 +31,7 @@ pub use clap;
 pub use self::{
     buffer::CmdTextBuffer,
     cache::{CvarCache, CvarCacheExt},
-    cmd::{AsCName, CName, Cmd, CmdName, RunCmd, Text, Trigger, UnhandledCmd},
+    cmd::{AsCName, CName, Cmd, CmdName, CmdStream, RunCmd, Text, Trigger, UnhandledCmd},
     cvar::{Cvar, CvarAccessors, CvarValue},
     error::ConsoleError,
     exec::{
@@ -38,6 +39,7 @@ pub use self::{
         ExecResult, FromWithWorld, IntoWithWorld, OutputType, PendingCommands, SetCvar,
         registry_entity,
     },
+    lowercase::LowercaseStr,
     register::RegisterCmdExt,
     registry::{AliasInfo, CmdKind, CommandImpl, Registry},
 };
@@ -111,9 +113,7 @@ mod tests {
     }
 
     fn run(app: &mut App, caller: Entity, cmd: &str) {
-        for cmd in RunCmd::parse_many(caller, cmd).unwrap() {
-            app.world_mut().trigger(cmd);
-        }
+        app.world_mut().trigger(RunCmd::parse_many(caller, cmd).unwrap());
         app.update();
     }
 
@@ -489,8 +489,7 @@ mod tests {
         app.world_mut().trigger(RunCmd::new(a, "x 3".parse::<Cmd>().unwrap()));
 
         let mut pending = app.world_mut().get_mut::<PendingCommands>(a).unwrap();
-        assert_eq!(pending.pop_front(), Some("x 3".parse::<Cmd>().unwrap()));
-        assert_eq!(pending.pop_front(), None);
+        assert_eq!(pending.drain().collect::<Vec<_>>(), ["x 3".parse::<Cmd>().unwrap()]);
     }
 
     #[test]
@@ -516,5 +515,225 @@ mod tests {
         // Cvar changes are applied after the console runs.
         app.update();
         assert_eq!(app.world().resource::<Seen>().0, [(registry, CvarValue::from(2))]);
+    }
+
+    #[derive(Parser)]
+    #[command(name = "say")]
+    struct Say {
+        word: String,
+    }
+
+    /// A console whose `say` command records its argument in [`Order`].
+    fn say_console(app: &mut App) -> Entity {
+        app.add_message::<CommandOutput>().init_resource::<Order>();
+        app.world_mut()
+            .spawn(PendingCommands::new())
+            .command(|In((_, Say { word })): In<(Entity, Say)>, mut order: ResMut<Order>| {
+                order.0.push(word);
+            })
+            .id()
+    }
+
+    fn said(app: &mut App) -> Vec<String> {
+        std::mem::take(&mut app.world_mut().resource_mut::<Order>().0)
+    }
+
+    #[test]
+    fn alias_runs_its_commands_before_the_rest_of_the_queue() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut()
+            .entity_mut(console)
+            .alias("first", "say 1; second; say 3")
+            .alias("second", "say 2");
+
+        run(&mut app, console, "first; say 4");
+        assert_eq!(said(&mut app), ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn alias_from_the_console_is_parsed_when_run() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut().entity_mut(console).alias("later", "say before; defined_later");
+
+        run(&mut app, console, "later");
+        assert_eq!(said(&mut app), ["before"]);
+        assert_eq!(outputs(&mut app), [(console, "Unrecognized command \"defined_later\"".into())]);
+
+        app.world_mut().entity_mut(console).alias("defined_later", "say after");
+        run(&mut app, console, "later");
+        assert_eq!(said(&mut app), ["before", "after"]);
+    }
+
+    #[test]
+    fn action_aliases() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut()
+            .entity_mut(console)
+            .action("forward")
+            .alias("+accelerate", "+forward; say down")
+            .alias("-accelerate", "-forward; say up");
+
+        run(&mut app, console, "+accelerate");
+        assert!(registry(&app, console).is_pressed("forward"));
+        assert_eq!(said(&mut app), ["down"]);
+
+        run(&mut app, console, "-accelerate");
+        assert!(!registry(&app, console).is_pressed("forward"));
+        assert_eq!(said(&mut app), ["up"]);
+
+        // Unlike actions, aliases run every time.
+        run(&mut app, console, "-accelerate");
+        assert_eq!(said(&mut app), ["up"]);
+    }
+
+    #[test]
+    fn action_alias_hides_action() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut().entity_mut(console).action("forward").alias("+forward", "say hidden");
+
+        run(&mut app, console, "+forward");
+        assert!(!registry(&app, console).is_pressed("forward"));
+        assert_eq!(said(&mut app), ["hidden"]);
+    }
+
+    #[test]
+    fn names_are_case_insensitive() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut()
+            .entity_mut(console)
+            .action("forward")
+            .cvar("sensitivity", "3", "")
+            .alias("WHEEL_ON", "say on");
+
+        run(&mut app, console, "+FORWARD; SAY Hello; wheel_on; Sensitivity 5");
+        assert!(registry(&app, console).is_pressed("Forward"));
+        // Arguments keep their case.
+        assert_eq!(said(&mut app), ["Hello", "on"]);
+        assert_eq!(registry(&app, console).read_cvar::<f32>("SENSITIVITY").unwrap(), 5.);
+    }
+
+    #[test]
+    fn recursive_alias_stops() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut().entity_mut(console).alias("loop", "loop");
+
+        run(&mut app, console, "loop; say done");
+        assert_eq!(said(&mut app), ["done"]);
+        let outputs = outputs(&mut app);
+        assert_eq!(outputs.len(), 1);
+        assert!(outputs[0].1.contains("not run"), "{outputs:?}");
+    }
+
+    #[derive(Parser)]
+    #[command(name = "pause")]
+    struct Pause {
+        frames: u32,
+    }
+
+    /// Like `wait`: pauses the sequence for `frames` frames.
+    fn continue_pause(
+        In((_, frames)): In<(Entity, Box<u32>)>,
+    ) -> std::ops::ControlFlow<ExecResult, Box<u32>> {
+        match *frames - 1 {
+            0 => std::ops::ControlFlow::Break(ExecResult::default()),
+            frames => std::ops::ControlFlow::Continue(Box::new(frames)),
+        }
+    }
+
+    /// A [`say_console`] with a `pause` command.
+    fn pause_console(app: &mut App) -> Entity {
+        let console = say_console(app);
+        app.world_mut().entity_mut(console).command(
+            |In((_, Pause { frames })): In<(Entity, Pause)>| CommandIncomplete {
+                context: Box::new(frames.max(1)),
+                system: continue_pause,
+                marker: std::marker::PhantomData,
+            },
+        );
+        console
+    }
+
+    #[test]
+    fn paused_sequence_does_not_delay_others() {
+        let mut app = app();
+        let console = pause_console(&mut app);
+
+        run(&mut app, console, "say a; pause 2; say b");
+        assert_eq!(said(&mut app), ["a"]);
+
+        run(&mut app, console, "say c");
+        assert_eq!(said(&mut app), ["c"]);
+
+        app.update();
+        assert_eq!(said(&mut app), ["b"]);
+        assert!(app.world().get::<PendingCommands>(console).unwrap().sequences_is_empty());
+    }
+
+    struct TestStream;
+
+    #[test]
+    fn stream_stays_paused_across_run_cmds() {
+        let mut app = app();
+        let console = pause_console(&mut app);
+        let stream = |app: &mut App, cmds: &str| {
+            let run = RunCmd::parse_many(console, cmds).unwrap().in_stream::<TestStream>();
+            app.world_mut().trigger(run);
+            app.update();
+        };
+
+        stream(&mut app, "say a; pause 3");
+        assert_eq!(said(&mut app), ["a"]);
+
+        // Queued behind the pause...
+        stream(&mut app, "say b");
+        assert_eq!(said(&mut app), Vec::<String>::new());
+        // ...unlike a sequence of its own.
+        run(&mut app, console, "say c");
+        assert_eq!(said(&mut app), ["c"]);
+        app.update();
+        assert_eq!(said(&mut app), ["b"]);
+    }
+
+    #[test]
+    fn pause_in_alias_pauses_the_sequence_that_ran_it() {
+        let mut app = app();
+        let console = pause_console(&mut app);
+        app.world_mut().entity_mut(console).alias("p", "say a; pause 2");
+
+        run(&mut app, console, "p; say b");
+        assert_eq!(said(&mut app), ["a"]);
+        app.update();
+        assert_eq!(said(&mut app), Vec::<String>::new());
+        app.update();
+        assert_eq!(said(&mut app), ["b"]);
+    }
+
+    #[test]
+    fn cvar_handler_pauses_only_its_sequence() {
+        let mut app = app();
+        let console = say_console(&mut app);
+        app.world_mut().entity_mut(console).cvar_on_set(
+            "x",
+            "1",
+            |In((_, value)): In<(Entity, CvarValue)>, mut order: ResMut<Order>| {
+                order.0.push(format!("x={value}"));
+            },
+            "",
+        );
+        // The handler runs once for the default value.
+        app.update();
+        said(&mut app);
+
+        app.world_mut().trigger(RunCmd::parse_many(console, "x 2; say a").unwrap());
+        run(&mut app, console, "say b");
+        assert_eq!(said(&mut app), ["b", "x=2"]);
+        app.update();
+        assert_eq!(said(&mut app), ["a"]);
     }
 }

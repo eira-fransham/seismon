@@ -1,4 +1,4 @@
-use std::{borrow::Cow, fmt, ops::Deref, ops::Not, str::FromStr};
+use std::{any::TypeId, borrow::Cow, fmt, ops::Deref, ops::Not, str::FromStr};
 
 use bevy_ecs::{entity::Entity, event::EntityEvent, message::Message};
 use internment::ArcIntern;
@@ -249,32 +249,60 @@ pub struct UnhandledCmd {
     pub cmd: Cmd,
 }
 
-/// Queues a command for execution by the [`PendingCommands`](crate::PendingCommands) on
-/// `entity`.
+/// A stream of commands, such as the text a server sends with `stufftext`, named by a marker type.
 ///
-/// The command is run using the [`Registry`](crate::Registry) on `entity`, or on its nearest
+/// Commands queued in the same stream on a caller run in one sequence (see
+/// [`PendingCommands`](crate::PendingCommands)), so a `wait` delays the stream's later commands
+/// even if they were queued separately, like in Quake's single command buffer.
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct CmdStream(TypeId);
+
+impl CmdStream {
+    /// The stream named by the type `S`.
+    pub fn of<S: 'static>() -> Self {
+        Self(TypeId::of::<S>())
+    }
+}
+
+/// Queues a sequence of commands for execution by the [`PendingCommands`](crate::PendingCommands)
+/// on `entity`.
+///
+/// The commands run in order, alongside other sequences on `entity`: a `wait` in one sequence
+/// doesn't delay the others. With a [`stream`](RunCmd::in_stream), they go on the end of that
+/// stream's sequence instead of starting a new one.
+///
+/// The commands are run using the [`Registry`](crate::Registry) on `entity`, or on its nearest
 /// [`ChildOf`](bevy_ecs::hierarchy::ChildOf) ancestor with one. Triggering this on an entity
 /// without [`PendingCommands`](crate::PendingCommands) logs a warning.
 #[derive(EntityEvent, PartialEq, Eq, Clone, Debug)]
 pub struct RunCmd {
     /// The caller, i.e. the entity whose [`PendingCommands`](crate::PendingCommands) will run the
-    /// command.
+    /// commands.
     pub entity: Entity,
-    pub cmd: Cmd,
+    pub cmds: Vec<Cmd>,
+    pub stream: Option<CmdStream>,
 }
 
 impl RunCmd {
+    /// A sequence of one command.
     pub fn new(entity: Entity, cmd: impl Into<Cmd>) -> Self {
-        Self { entity, cmd: cmd.into() }
+        Self::sequence(entity, [cmd.into()])
     }
 
-    /// Parses `s` as a sequence of commands (separated by `;` or newlines), each targeting
-    /// `entity`.
-    pub fn parse_many(
-        entity: Entity,
-        s: &str,
-    ) -> Result<Vec<Self>, nom::Err<nom::error::Error<&str>>> {
-        Ok(Cmd::parse_many(s)?.into_iter().map(|cmd| Self::new(entity, cmd)).collect())
+    /// A sequence of commands.
+    pub fn sequence(entity: Entity, cmds: impl IntoIterator<Item = Cmd>) -> Self {
+        Self { entity, cmds: cmds.into_iter().collect(), stream: None }
+    }
+
+    /// Queues the commands in the stream named by `S`, instead of a sequence of their own.
+    pub fn in_stream<S: 'static>(mut self) -> Self {
+        self.stream = Some(CmdStream::of::<S>());
+        self
+    }
+
+    /// Parses `s` as a sequence of commands (separated by `;` or newlines) targeting `entity`.
+    pub fn parse_many(entity: Entity, s: &str) -> Result<Self, nom::Err<nom::error::Error<&str>>> {
+        Ok(Self::sequence(entity, Cmd::parse_many(s)?))
     }
 }
 

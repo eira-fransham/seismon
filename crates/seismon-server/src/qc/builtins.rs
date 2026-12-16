@@ -8,7 +8,7 @@
 use std::io::Write as _;
 
 use bevy::prelude::*;
-use bevy_qcvm_scripting::{NamespaceBuilder, QcCall};
+use bevy_qcvm_scripting::{NamespaceBuilder, QcCall, QcRest};
 use bevy_qcvm_scripting::{
     QcString,
     qcvm::{BuiltinListDefs, QcDefs},
@@ -27,7 +27,7 @@ use seismon_qc::{
     SsqcBuiltins,
     core_builtins::{core_builtins, local_cmd},
     extension::SeismonExtension,
-    stub::{Ent, Fld, S, Vec3Arg, string, var_string},
+    stub::{Ent, Fld, S, Vec3Arg, rest_string, string},
 };
 
 pub(crate) fn to_interop(error: ServerError) -> anyhow::Error {
@@ -110,15 +110,15 @@ pub fn register(world: &mut World) {
             Ok(())
         })
     })
-    .register("bprint", |s: S, _b: S, _c: S, _d: S, _e: S, _f: S, _g: S, _h: S| {
+    .register("bprint", |s: S, _rest: QcRest| {
         debug!("BPRINT: {}", String::from_utf8_lossy(string(&s)));
 
         // TODO: Broadcast to all clients
     })
     .register(
         "sprint",
-        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
-            let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
+        |call: &mut QcCall, e: Ent, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+            let text = rest_string(&s, &rest);
             with_ctx(call, |ctx| {
                 let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
@@ -159,7 +159,7 @@ pub fn register(world: &mut World) {
         with_ctx(call, |ctx| {
             ctx.level_mut().broadcast.push(ServerCmd::Particle {
                 origin: origin.into(),
-                direction: direction.into(),
+                direction: particle_direction(direction.into()),
                 color: color as _,
                 count: count as _,
             });
@@ -236,8 +236,8 @@ pub fn register(world: &mut World) {
     })
     .register(
         "centerprint",
-        |call: &mut QcCall, e: Ent, a: S, b: S, c: S, d: S, f: S, g: S, h: S| -> Result<(), anyhow::Error> {
-            let text = var_string(&[&a, &b, &c, &d, &f, &g, &h]);
+        |call: &mut QcCall, e: Ent, s: S, rest: QcRest| -> Result<(), anyhow::Error> {
+            let text = rest_string(&s, &rest);
             with_ctx(call, |ctx| {
                 let entity = e;
                 let Some(mut dest) = ctx.client_message(entity) else {
@@ -576,10 +576,36 @@ impl SeismonExtension for StatsExtension {
     }
 }
 
+/// `dir` as `SV_StartParticle` sends it: each axis in sixteenths, truncated and clamped to a
+/// signed byte.
+///
+/// This is part of how `particle` behaves rather than just the network encoding, so it also
+/// applies to local clients, which don't decode the message. Mods rely on it: e.g. QuakeRally
+/// passes half the car's velocity, which would otherwise throw dirt ahead of the car.
+fn particle_direction(dir: Vec3) -> Vec3 {
+    // NaN becomes 0, like the cast in the encoder.
+    dir.map(|d| ((d * 16.) as i32).clamp(i8::MIN.into(), i8::MAX.into()) as f32 / 16.)
+}
+
 #[cfg(test)]
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn particle_direction_matches_sv_start_particle() {
+        assert_eq!(particle_direction(Vec3::new(1., -0.5, 0.)), Vec3::new(1., -0.5, 0.));
+        // Truncated to sixteenths.
+        assert_eq!(
+            particle_direction(Vec3::new(0.1, -0.1, 0.07)),
+            Vec3::new(1. / 16., -1. / 16., 1. / 16.)
+        );
+        // Clamped to a signed byte.
+        assert_eq!(
+            particle_direction(Vec3::new(300., -300., f32::NAN)),
+            Vec3::new(127. / 16., -8., 0.)
+        );
+    }
 
     #[test]
     fn extension_builtins_are_registered() {

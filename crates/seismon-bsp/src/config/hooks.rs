@@ -78,6 +78,17 @@ pub struct EmbeddedTextureLoadView<'a, 'b> {
     pub image_handle: &'a Handle<Image>,
     /// The actual image data behind the texture.
     pub image: &'a Image,
+    /// Every embedded texture that has fullbright texels, split into its lit and fullbright
+    /// parts, by name. See [`Self::fullbrights`].
+    pub fullbright_textures: &'a HashMap<String, crate::bsp::loader::FullbrightImages>,
+}
+
+#[cfg(feature = "bsp")]
+impl<'a> EmbeddedTextureLoadView<'a, '_> {
+    /// This texture split into its lit and fullbright parts, if it has fullbright texels.
+    pub fn fullbrights(&self) -> Option<&'a crate::bsp::loader::FullbrightImages> {
+        self.fullbright_textures.get(self.parent_view.name)
+    }
 }
 
 #[cfg(test)]

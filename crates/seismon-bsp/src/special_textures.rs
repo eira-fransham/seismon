@@ -1,3 +1,9 @@
+#[cfg(feature = "bsp")]
+use bevy::{
+    asset::RenderAssetUsages,
+    image::TextureFormatPixelInfo,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
 use bevy::{
     asset::embedded_asset,
     pbr::{ExtendedMaterial, MaterialExtension},
@@ -5,16 +11,11 @@ use bevy::{
     shader::Shader,
 };
 #[cfg(feature = "bsp")]
-use bevy::{
-    image::TextureFormatPixelInfo,
-    render::render_resource::{Extent3d, TextureDimension},
-};
-#[cfg(feature = "bsp")]
 use bevy_materialize::animation::{
     GenericMaterialAnimationState, ImagesAnimation, MaterialAnimations,
 };
 #[cfg(feature = "bsp")]
-use bsp::TEXTURE_PREFIX;
+use bsp::{TEXTURE_PREFIX, loader::FullbrightImages};
 #[cfg(feature = "bsp")]
 use config::EmbeddedTextureLoadView;
 #[cfg(feature = "bsp")]
@@ -158,7 +159,21 @@ pub fn load_special_texture(
             let Some((_, frame_handle)) = embedded_textures.get(frame_name.as_str()) else {
                 break;
             };
-            frames.push(frame_handle.clone());
+            frames.push((frame_handle.clone(), view.fullbright_textures.get(frame_name.as_str())));
+        }
+
+        let fields = animation_frame_fields(&frames, || {
+            view.parent_view.load_context.add_labeled_asset(
+                format!("NoGlow_{TEXTURE_PREFIX}{}", view.name),
+                no_glow_image(view.tb_config().bsp_textures_asset_usages),
+            )
+        });
+
+        // Start on this texture's own frame, until the animation takes over.
+        if let Some(glows) = fields.get(EMISSIVE_TEXTURE_FIELD) {
+            let own = (texture_frame_idx as usize).min(glows.len() - 1);
+            material.base_color_texture = Some(fields[BASE_COLOR_TEXTURE_FIELD][own].clone());
+            bevy_mod_mdl::apply_fullbrights(&mut material, glows[own].clone());
         }
 
         let handle = view.add_material(material);
@@ -171,7 +186,7 @@ pub fn load_special_texture(
                 next: None,
                 images: Some(ImagesAnimation {
                     fps,
-                    fields: [("base_color_texture".to_string(), frames)].into_iter().collect(),
+                    fields,
                     state: GenericMaterialAnimationState {
                         current_frame: (texture_frame_idx as usize).wrapping_sub(1),
                         next_frame_time: Duration::default(),
@@ -184,6 +199,51 @@ pub fn load_special_texture(
     }
 
     None
+}
+
+#[cfg(feature = "bsp")]
+const BASE_COLOR_TEXTURE_FIELD: &str = "base_color_texture";
+#[cfg(feature = "bsp")]
+const EMISSIVE_TEXTURE_FIELD: &str = "emissive_texture";
+
+/// The [`ImagesAnimation::fields`] of an animated texture, from the unsplit image of each frame and
+/// its fullbright parts, if it has any.
+///
+/// If any frame has fullbrights, frames use their lit part as the base color and also animate
+/// `emissive_texture`; frames without fullbrights glow with `no_glow` (see [`no_glow_image`]).
+#[cfg(feature = "bsp")]
+fn animation_frame_fields(
+    frames: &[(Handle<Image>, Option<&FullbrightImages>)],
+    no_glow: impl FnOnce() -> Handle<Image>,
+) -> HashMap<String, Vec<Handle<Image>>> {
+    let unsplit = || frames.iter().map(|(image, _)| image.clone()).collect();
+    if frames.iter().all(|(_, fullbrights)| fullbrights.is_none()) {
+        return [(BASE_COLOR_TEXTURE_FIELD.to_string(), unsplit())].into_iter().collect();
+    }
+
+    let no_glow = no_glow();
+    let (base, glow) = frames
+        .iter()
+        .map(|(image, fullbrights)| match fullbrights {
+            Some(fullbrights) => (fullbrights.base.clone(), fullbrights.glow.clone()),
+            None => (image.clone(), no_glow.clone()),
+        })
+        .unzip();
+    [(BASE_COLOR_TEXTURE_FIELD.to_string(), base), (EMISSIVE_TEXTURE_FIELD.to_string(), glow)]
+        .into_iter()
+        .collect()
+}
+
+/// A single black texel, the glow of animation frames without fullbrights.
+#[cfg(feature = "bsp")]
+fn no_glow_image(asset_usage: RenderAssetUsages) -> Image {
+    Image::new(
+        Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        vec![0, 0, 0, 255],
+        TextureFormat::Rgba8UnormSrgb,
+        asset_usage,
+    )
 }
 
 /// Material extension to [`StandardMaterial`] that emulates the wave effect of Quake liquid.
@@ -401,6 +461,28 @@ impl<'a> AnimatedTextureName<'a> {
 #[cfg(all(test, feature = "bsp"))]
 mod tests {
     use super::*;
+
+    fn image(n: u128) -> Handle<Image> {
+        Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(n), default())
+    }
+
+    #[test]
+    fn animated_fullbrights_get_emissive_frames() {
+        let lit = FullbrightImages { base: image(10), glow: image(11) };
+        let fields =
+            animation_frame_fields(&[(image(1), None), (image(2), Some(&lit))], || image(99));
+        assert_eq!(fields["base_color_texture"], [image(1), image(10)]);
+        assert_eq!(fields["emissive_texture"], [image(99), image(11)]);
+    }
+
+    #[test]
+    fn animated_without_fullbrights_only_swaps_base_color() {
+        let fields = animation_frame_fields(&[(image(1), None), (image(2), None)], || {
+            panic!("no glow needed")
+        });
+        assert_eq!(fields["base_color_texture"], [image(1), image(2)]);
+        assert!(!fields.contains_key("emissive_texture"));
+    }
 
     #[test]
     fn parse_animated_texture_names() {
