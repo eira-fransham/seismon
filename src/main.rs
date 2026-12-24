@@ -11,6 +11,7 @@ use seismon::{
 };
 
 #[derive(Parser, Debug)]
+#[clap(version, about, long_about = None)]
 struct Opt {
     /// The path to the directory that contains `id1` (the base game).
     #[arg(long, short = 'd')]
