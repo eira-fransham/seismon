@@ -46,19 +46,19 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 # Needs to be licensed under GPL to be compatible with Quake 1's license (since it was used
 # as reference for many functions in the server).
 license = "GPL-2.0"
 repository = "https://github.com/eira-fransham/seismon"
 
 [workspace.dependencies]
-seismon-client = { version = "0.5.0-pre-2", path = "crates/seismon-client" }
-seismon-core = { version = "0.5.0-pre-2", path = "crates/seismon-core" }
-seismon-physics = { version = "0.5.0-pre-2", path = "crates/seismon-physics" }
-seismon-qc = { version = "0.5.0-pre-2", path = "crates/seismon-qc" }
-seismon-server = { version = "0.5.0-pre-2", path = "crates/seismon-server" }
-seismon-qstr = { version = "0.5.0-pre-2", path = "crates/seismon-qstr" }
+seismon-client = { version = "0.5.0-pre-3", path = "crates/seismon-client" }
+seismon-core = { version = "0.5.0-pre-3", path = "crates/seismon-core" }
+seismon-physics = { version = "0.5.0-pre-3", path = "crates/seismon-physics" }
+seismon-qc = { version = "0.5.0-pre-3", path = "crates/seismon-qc" }
+seismon-server = { version = "0.5.0-pre-3", path = "crates/seismon-server" }
+seismon-qstr = { version = "0.5.0-pre-3", path = "crates/seismon-qstr" }
 seismon-net = { version = "0.4.0", path = "crates/seismon-net" }
 seismon-net-nq = { version = "0.4.0", path = "crates/seismon-net-nq" }
 bevy_mod_mdl = { version = "0.1.0", path = "crates/bevy_mod_mdl" }

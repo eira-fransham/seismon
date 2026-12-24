@@ -7889,7 +7889,7 @@ dependencies = [
 
 [[package]]
 name = "seismon"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "anyhow",
  "bevy",
@@ -7955,7 +7955,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-client"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -8001,7 +8001,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-core"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "arrayvec",
  "bevy",
@@ -8075,7 +8075,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-physics"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "arrayvec",
  "bevy",
@@ -8094,7 +8094,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-qc"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "anyhow",
  "bevy",
@@ -8116,7 +8116,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-qstr"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "beef",
  "byteorder",
@@ -8126,7 +8126,7 @@ dependencies = [
 
 [[package]]
 name = "seismon-server"
-version = "0.5.0-pre-2"
+version = "0.5.0-pre-3"
 dependencies = [
  "anyhow",
  "arrayvec",
